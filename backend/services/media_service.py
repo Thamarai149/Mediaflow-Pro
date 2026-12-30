@@ -192,7 +192,7 @@ def _base_ydl_opts(
     timeout: int = 12,
     retries: int = 1,
 ) -> dict:
-    """Build resilient yt-dlp options with YouTube player-client fallbacks."""
+    """Build resilient yt-dlp options with JS runtimes and optional client overrides."""
     opts: dict = {
         "quiet": True,
         "no_warnings": True,
@@ -200,6 +200,11 @@ def _base_ydl_opts(
         "socket_timeout": timeout,
         "retries": retries,
         "extractor_retries": retries,
+        "cachedir": False,
+        "js_runtimes": {
+            "deno": {"path": None},
+            "node": {"path": None},
+        },
         "http_headers": {
             "Accept-Language": "en-US,en;q=0.9",
         },
@@ -237,16 +242,23 @@ def _fetch_youtube_oembed(url: str) -> Optional[dict]:
 
 def _format_extraction_error(exc: Exception) -> str:
     msg = str(exc)
-    if "Failed to extract any player response" in msg or "Sign in to confirm" in msg:
+    if (
+        "Failed to extract any player response" in msg
+        or "Sign in to confirm" in msg
+        or "confirm you’re not a bot" in msg
+        or "confirm you're not a bot" in msg
+    ):
         return (
-            "YouTube blocked or could not return a player response from this server IP. "
-            "Try again later, test locally on your PC, or use another authorized source "
-            "(Vimeo, SoundCloud, Internet Archive, Wikimedia Commons, or sample://demo-video)."
+            "YouTube did not return a playable stream from this server IP. "
+            "On cloud servers YouTube often restricts automated requests; run locally on your PC "
+            "or use another authorized source (Vimeo, SoundCloud, Internet Archive, Wikimedia Commons, or sample://demo-video)."
         )
     return msg
 
 
-def _extract_info_with_timeout(url: str, ydl_opts: dict, timeout_seconds: float = 10.0) -> Optional[dict]:
+def _extract_info_with_timeout(
+    url: str, ydl_opts: dict, timeout_seconds: float = 18.0
+) -> Optional[dict]:
     """Run yt-dlp metadata extraction with a hard wall-clock timeout."""
     from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 
@@ -290,23 +302,31 @@ def fetch_media_info(validated: ValidatedURL) -> MediaInfoResponse:
         raise RuntimeError("yt-dlp is not installed on this server.")
 
     is_yt = _is_youtube_url(validated.url)
-    # Hard 10s wall-clock cap per attempt so /api/media/info always responds quickly.
-    ydl_opts = _base_ydl_opts(
-        is_youtube=is_yt,
-        player_clients=["android", "ios"] if is_yt else None,
-        timeout=7,
-        retries=0,
+    # Try yt-dlp's native defaults (android_vr + web_safari) first; fallback to JS-less android_vr.
+    attempts: list[tuple[Optional[list[str]], float]] = (
+        [(None, 18.0), (["android_vr"], 10.0)] if is_yt else [(None, 18.0)]
     )
-    ydl_opts["skip_download"] = True
-    ydl_opts["extract_flat"] = False
-    ydl_opts["cachedir"] = False
 
     info = None
     last_exc: Optional[Exception] = None
-    try:
-        info = _extract_info_with_timeout(validated.url, ydl_opts, timeout_seconds=10.0)
-    except Exception as exc:
-        last_exc = exc
+    for clients, wall_timeout in attempts:
+        ydl_opts = _base_ydl_opts(
+            is_youtube=is_yt,
+            player_clients=clients,
+            timeout=10,
+            retries=1 if clients is None else 0,
+        )
+        ydl_opts["skip_download"] = True
+        ydl_opts["extract_flat"] = False
+        try:
+            info = _extract_info_with_timeout(
+                validated.url, ydl_opts, timeout_seconds=wall_timeout
+            )
+            if info:
+                break
+        except Exception as exc:
+            last_exc = exc
+            continue
 
     if not info and is_yt:
         # Instant fallback to YouTube's public oEmbed API so preview never hangs.
@@ -319,9 +339,9 @@ def fetch_media_info(validated: ValidatedURL) -> MediaInfoResponse:
                 title=str(oembed.get("title", "YouTube Media")).strip(),
                 creator=str(oembed.get("author_name", "YouTube Creator")).strip(),
                 duration_seconds=0,
-                duration_formatted="Live/Auto",
+                duration_formatted="Auto",
                 thumbnail_url=str(oembed.get("thumbnail_url", "")),
-                description="Loaded via fast YouTube preview (full stream details unavailable or restricted).",
+                description="Basic YouTube preview loaded (full stream details unavailable from this network).",
                 is_sample=False,
                 formats=_default_format_options(180),
             )
@@ -408,8 +428,9 @@ def download_remote_media(
 
     outtmpl = f"{output_stem}.%(ext)s"
     is_yt = _is_youtube_url(url)
+    # Try yt-dlp's native default clients first, then JS-less android_vr / tv fallback.
     client_attempts: list[Optional[list[str]]] = (
-        [["android", "web"], ["ios", "tv"], ["mweb", "android"], None]
+        [None, ["android_vr"], ["tv", "web"]]
         if is_yt
         else [None]
     )
@@ -419,11 +440,15 @@ def download_remote_media(
     for clients in client_attempts:
         if is_cancelled():
             raise DownloadCancelledError("Download cancelled by user.")
-        ydl_opts = _base_ydl_opts(is_youtube=is_yt, player_clients=clients)
+        # Clean partial files from any previous failed client attempt.
+        for leftover in output_stem.parent.glob(f"{output_stem.name}.*"):
+            if leftover.suffix.lower() in {".part", ".ytdl", ".tmp"}:
+                leftover.unlink(missing_ok=True)
+
+        ydl_opts = _base_ydl_opts(is_youtube=is_yt, player_clients=clients, timeout=30, retries=2)
         ydl_opts.update(
             {
                 "outtmpl": outtmpl,
-                "socket_timeout": 30,
                 "max_filesize": settings.max_file_size_bytes,
                 "progress_hooks": [_hook],
             }
@@ -468,8 +493,12 @@ def download_remote_media(
     if expected.exists():
         return expected
 
-    # Fallback: locate any file sharing the UUID stem.
-    matches = list(output_stem.parent.glob(f"{output_stem.name}.*"))
+    # Fallback: locate final media file sharing the UUID stem (ignoring temp suffixes).
+    matches = [
+        p
+        for p in output_stem.parent.glob(f"{output_stem.name}.*")
+        if p.is_file() and p.suffix.lower() not in {".part", ".ytdl", ".tmp"}
+    ]
     if matches:
         return matches[0]
 

@@ -7,9 +7,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     DOWNLOAD_DIR=/app/downloads \
     DATABASE_URL=sqlite:////app/data/mediaflow.db
 
-# Install FFmpeg and runtime dependencies
+# Install FFmpeg, Node.js (yt-dlp JS runtime), and curl
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
+    nodejs \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
@@ -22,7 +23,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --upgrade pip && \
     pip install -r requirements.txt && \
-    pip install --upgrade yt-dlp
+    pip install --upgrade "yt-dlp[default]"
 
 COPY --chown=appuser:appgroup . .
 

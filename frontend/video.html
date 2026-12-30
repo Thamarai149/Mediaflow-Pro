@@ -248,8 +248,12 @@
         const cancelBtn = document.getElementById("cancelVideoBtn");
         if (cancelBtn) {
           cancelBtn.addEventListener("click", async () => {
-            await MediaFlowAPI.request(`/api/download/${activeJobId}/cancel`, { method: "POST" });
-            MediaFlowAPI.toast("Cancellation requested.", "warning");
+            try {
+              await MediaFlowAPI.request(`/api/download/${activeJobId}/cancel`, { method: "POST" });
+              MediaFlowAPI.toast("Cancellation requested.", "warning");
+            } catch (err) {
+              MediaFlowAPI.toast(err.message, "error");
+            }
           });
         }
         const qrBtn = document.getElementById("videoQrBtn");
@@ -284,9 +288,15 @@
           MediaFlowAPI.toast("Video processing started!", "success");
           stopWatcher = MediaFlowAPI.watchJob(job.id, (u) => {
             renderProgress(u);
-            if (["completed", "failed", "cancelled"].includes(u.status)) {
+            if (u.status === "completed") {
+              MediaFlowAPI.toast("MP4 video is ready!", "success");
               startBtn.disabled = false;
-              if (u.status === "completed") MediaFlowAPI.toast("MP4 video is ready!", "success");
+            } else if (u.status === "failed") {
+              MediaFlowAPI.toast(u.error_message || "Video download failed.", "error");
+              startBtn.disabled = false;
+            } else if (u.status === "cancelled") {
+              MediaFlowAPI.toast("Video download cancelled.", "warning");
+              startBtn.disabled = false;
             }
           });
         } catch (err) {

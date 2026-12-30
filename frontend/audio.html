@@ -247,7 +247,11 @@
             if (update.status === "completed") {
               MediaFlowAPI.toast("Audio file is ready for download!", "success");
               startBtn.disabled = false;
-            } else if (["failed", "cancelled"].includes(update.status)) {
+            } else if (update.status === "failed") {
+              MediaFlowAPI.toast(update.error_message || "Audio conversion failed.", "error");
+              startBtn.disabled = false;
+            } else if (update.status === "cancelled") {
+              MediaFlowAPI.toast("Audio conversion cancelled.", "warning");
               startBtn.disabled = false;
             }
           });

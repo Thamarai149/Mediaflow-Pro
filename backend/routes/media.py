@@ -1,6 +1,7 @@
 """Media inspection, download job management, batch processing, and QR routes."""
 
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -17,6 +18,7 @@ from backend.schemas.schemas import (
     BatchDownloadResponse,
     DownloadRequest,
     JobResponse,
+    MediaFormatOption,
     MediaInfoRequest,
     MediaInfoResponse,
     MessageResponse,
@@ -25,7 +27,7 @@ from backend.schemas.schemas import (
 )
 from backend.services.job_manager import create_and_submit_job, request_job_cancel
 from backend.services.media_service import fetch_media_info
-from backend.utils.helpers import generate_qr_data_url, hash_url
+from backend.utils.helpers import format_duration, generate_qr_data_url, hash_url
 from backend.utils.security import get_optional_user
 from backend.utils.validators import (
     ValidationError,
@@ -71,6 +73,36 @@ def get_media_info(payload: MediaInfoRequest, db: Session = Depends(get_db)):
     except ValidationError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
+    url_digest = hash_url(validated.url)
+    existing = db.scalar(select(MediaMetadata).where(MediaMetadata.url_hash == url_digest))
+
+    # Return fresh complete metadata from cache (skip re-fetching within 30 minutes).
+    if existing and existing.duration_seconds > 0 and existing.updated_at:
+        updated = existing.updated_at
+        if updated.tzinfo is None:
+            updated = updated.replace(tzinfo=timezone.utc)
+        if datetime.now(timezone.utc) - updated < timedelta(minutes=30):
+            try:
+                cached_formats = [
+                    MediaFormatOption(**item) for item in json.loads(existing.formats_json or "[]")
+                ]
+            except Exception:
+                cached_formats = []
+            if cached_formats:
+                return MediaInfoResponse(
+                    url=validated.url,
+                    source_domain=existing.source_domain,
+                    source_name=existing.source_name,
+                    title=existing.title,
+                    creator=existing.creator,
+                    duration_seconds=existing.duration_seconds,
+                    duration_formatted=format_duration(existing.duration_seconds),
+                    thumbnail_url=existing.thumbnail_url,
+                    description=existing.description,
+                    is_sample=validated.is_sample,
+                    formats=cached_formats,
+                )
+
     try:
         info = fetch_media_info(validated)
     except ValueError as exc:
@@ -82,8 +114,6 @@ def get_media_info(payload: MediaInfoRequest, db: Session = Depends(get_db)):
         ) from exc
 
     # Cache metadata in database.
-    url_digest = hash_url(validated.url)
-    existing = db.scalar(select(MediaMetadata).where(MediaMetadata.url_hash == url_digest))
     formats_dump = json.dumps([f.model_dump() for f in info.formats])
     if existing:
         existing.title = info.title
