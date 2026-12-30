@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Settings & Account — MediaFlow Pro</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body data-page="settings.html">
+  <div id="site-navbar"></div>
+
+  <main class="page-wrapper">
+    <div class="container">
+      <div class="page-header">
+        <h1><i class="fa-solid fa-sliders" style="color:var(--accent);"></i> Settings &amp; Account</h1>
+        <p>Manage default media conversion preferences, theme, and your JWT-authenticated profile.</p>
+      </div>
+
+      <div class="grid-2">
+        <!-- Preferences -->
+        <div class="card">
+          <div class="card-title mb-2"><i class="fa-solid fa-palette"></i> Application Preferences</div>
+          <div class="form-field">
+            <label class="form-label">Interface Theme</label>
+            <select id="prefTheme" class="form-control">
+              <option value="dark">Dark Mode (Default)</option>
+              <option value="light">Light Mode</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label class="form-label">Default Audio Format</label>
+            <select id="prefAudioFormat" class="form-control">
+              <option value="mp3">MP3</option>
+              <option value="m4a">M4A (AAC)</option>
+              <option value="wav">WAV (Lossless)</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label class="form-label">Default Audio Resolution (Bitrate)</label>
+            <select id="prefAudioBitrate" class="form-control">
+              <option value="64k">64 kbps (Data Saver)</option>
+              <option value="96k">96 kbps (Voice)</option>
+              <option value="128k">128 kbps (Compact)</option>
+              <option value="192k">192 kbps (Standard)</option>
+              <option value="256k">256 kbps (High)</option>
+              <option value="320k">320 kbps (Studio)</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label class="form-label">Default Video Resolution</label>
+            <select id="prefVideoQuality" class="form-control">
+              <option value="144p">144p (Data Saver)</option>
+              <option value="240p">240p (Low)</option>
+              <option value="360p">360p (Compact)</option>
+              <option value="480p">480p (SD)</option>
+              <option value="720p">720p (HD)</option>
+              <option value="1080p">1080p (Full HD)</option>
+              <option value="1440p">1440p (2K QHD)</option>
+              <option value="2160p">2160p (4K Ultra HD)</option>
+            </select>
+          </div>
+          <button type="button" class="btn btn-primary" id="savePrefsBtn">
+            <i class="fa-solid fa-floppy-disk"></i> Save Preferences
+          </button>
+        </div>
+
+        <!-- Account / Auth Card -->
+        <div class="card" id="authCard">
+          <div id="loggedOutView">
+            <div class="tabs">
+              <button type="button" class="tab-btn active" data-auth-tab="login">Sign In</button>
+              <button type="button" class="tab-btn" data-auth-tab="register">Register</button>
+            </div>
+
+            <form id="loginForm">
+              <div id="loginError" class="text-sm mb-2 hidden" style="color:var(--danger);background:var(--danger-soft);padding:10px 12px;border-radius:8px;"></div>
+              <div class="form-field">
+                <label class="form-label">Username or Email</label>
+                <input type="text" id="loginIdent" class="form-control" placeholder="admin or admin@mediaflow.local" required />
+              </div>
+              <div class="form-field">
+                <label class="form-label">Password</label>
+                <input type="password" id="loginPass" class="form-control" placeholder="Enter your password" required />
+              </div>
+              <button type="submit" class="btn btn-primary" id="loginSubmitBtn"><i class="fa-solid fa-right-to-bracket"></i> Sign In</button>
+            </form>
+
+            <form id="registerForm" class="hidden">
+              <div id="registerError" class="text-sm mb-2 hidden" style="color:var(--danger);background:var(--danger-soft);padding:10px 12px;border-radius:8px;"></div>
+              <div class="form-field">
+                <label class="form-label">Username (letters, numbers, _ . -)</label>
+                <input type="text" id="regUser" class="form-control" placeholder="john_doe" pattern="[a-zA-Z0-9_.-]{3,40}" required />
+              </div>
+              <div class="form-field">
+                <label class="form-label">Full Name</label>
+                <input type="text" id="regFullName" class="form-control" placeholder="John Doe" />
+              </div>
+              <div class="form-field">
+                <label class="form-label">Email</label>
+                <input type="email" id="regEmail" class="form-control" placeholder="john@example.com" required />
+              </div>
+              <div class="form-field">
+                <label class="form-label">Password (min 8 chars)</label>
+                <input type="password" id="regPass" class="form-control" minlength="8" required />
+              </div>
+              <button type="submit" class="btn btn-primary" id="registerSubmitBtn"><i class="fa-solid fa-user-plus"></i> Create Account</button>
+            </form>
+
+            <!-- Google Sign-In Section -->
+            <div style="display:flex;align-items:center;gap:12px;margin:18px 0;color:var(--text-muted);font-size:0.8rem;">
+              <div style="flex:1;height:1px;background:var(--border-subtle);"></div>
+              <span>OR</span>
+              <div style="flex:1;height:1px;background:var(--border-subtle);"></div>
+            </div>
+            <div id="googleSignInContainer" style="display:flex;flex-direction:column;align-items:center;gap:8px;">
+              <button type="button" class="btn btn-secondary" id="googleFallbackBtn" style="width:100%;">
+                <i class="fa-brands fa-google" style="color:#ea4335;"></i> Continue with Google
+              </button>
+              <div id="googleSignInBtn"></div>
+              <p id="googleSetupHint" class="text-muted text-sm hidden" style="text-align:center;">
+                Add <code>GOOGLE_CLIENT_ID</code> to <code>.env</code> to activate live Google OAuth.
+              </p>
+            </div>
+          </div>
+
+          <div id="loggedInView" class="hidden">
+            <div class="card-title mb-2"><i class="fa-solid fa-user-shield"></i> Authenticated Profile</div>
+            <div style="padding:16px;border-radius:12px;background:var(--bg-input);border:1px solid var(--border-subtle);" class="mb-2">
+              <h3 id="profileName">—</h3>
+              <p class="text-muted text-sm" id="profileEmail">—</p>
+              <span class="badge badge-red mt-1" id="profileRole">user</span>
+            </div>
+            <div class="flex gap-2 flex-wrap">
+              <a href="admin.html" id="adminLinkBtn" class="btn btn-secondary btn-sm hidden"><i class="fa-solid fa-shield-halved"></i> Open Admin Panel</a>
+              <button type="button" class="btn btn-danger btn-sm" id="logoutBtn"><i class="fa-solid fa-right-from-bracket"></i> Sign Out</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <div id="site-footer"></div>
+
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    (function () {
+      const prefs = MediaFlowAPI.getPrefs();
+      document.getElementById("prefTheme").value = MediaFlowAPI.getTheme();
+      document.getElementById("prefAudioFormat").value = prefs.audioFormat;
+      document.getElementById("prefAudioBitrate").value = prefs.audioBitrate;
+      document.getElementById("prefVideoQuality").value = prefs.videoQuality;
+
+      document.getElementById("savePrefsBtn").addEventListener("click", async () => {
+        const theme = document.getElementById("prefTheme").value;
+        const nextPrefs = {
+          audioFormat: document.getElementById("prefAudioFormat").value,
+          audioBitrate: document.getElementById("prefAudioBitrate").value,
+          videoQuality: document.getElementById("prefVideoQuality").value,
+        };
+        MediaFlowAPI.applyTheme(theme);
+        MediaFlowAPI.savePrefs(nextPrefs);
+
+        if (MediaFlowAPI.getToken()) {
+          try {
+            const updated = await MediaFlowAPI.request("/api/auth/profile", {
+              method: "PUT",
+              body: JSON.stringify({
+                preferred_theme: theme,
+                default_audio_format: nextPrefs.audioFormat,
+                default_audio_bitrate: nextPrefs.audioBitrate,
+                default_video_quality: nextPrefs.videoQuality,
+              }),
+            });
+            MediaFlowAPI.setSession(MediaFlowAPI.getToken(), updated);
+          } catch {}
+        }
+        MediaFlowAPI.toast("Preferences saved!", "success");
+      });
+
+      document.querySelectorAll("[data-auth-tab]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("[data-auth-tab]").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          document.getElementById("loginForm").classList.toggle("hidden", btn.dataset.authTab !== "login");
+          document.getElementById("registerForm").classList.toggle("hidden", btn.dataset.authTab !== "register");
+        });
+      });
+
+      function syncAuthUI() {
+        const user = MediaFlowAPI.getUser();
+        const loggedIn = Boolean(user && MediaFlowAPI.getToken());
+        document.getElementById("loggedOutView").classList.toggle("hidden", loggedIn);
+        document.getElementById("loggedInView").classList.toggle("hidden", !loggedIn);
+        if (loggedIn) {
+          document.getElementById("profileName").textContent = user.full_name || user.username;
+          document.getElementById("profileEmail").textContent = `${user.username} • ${user.email}`;
+          document.getElementById("profileRole").textContent = user.role;
+          document.getElementById("adminLinkBtn").classList.toggle("hidden", user.role !== "admin");
+        }
+      }
+      syncAuthUI();
+
+      document.getElementById("loginForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const errBox = document.getElementById("loginError");
+        const btn = document.getElementById("loginSubmitBtn");
+        errBox.classList.add("hidden");
+        btn.disabled = true;
+        try {
+          const res = await MediaFlowAPI.request("/api/auth/login", {
+            method: "POST",
+            body: JSON.stringify({
+              username_or_email: document.getElementById("loginIdent").value.trim(),
+              password: document.getElementById("loginPass").value,
+            }),
+          });
+          MediaFlowAPI.setSession(res.access_token, res.user);
+          MediaFlowAPI.toast(`Welcome back, ${res.user.username}!`, "success");
+          syncAuthUI();
+          renderChrome("settings.html");
+        } catch (err) {
+          errBox.textContent = err.message;
+          errBox.classList.remove("hidden");
+          MediaFlowAPI.toast(err.message, "error");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      document.getElementById("registerForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const errBox = document.getElementById("registerError");
+        const btn = document.getElementById("registerSubmitBtn");
+        errBox.classList.add("hidden");
+        btn.disabled = true;
+        try {
+          const res = await MediaFlowAPI.request("/api/auth/register", {
+            method: "POST",
+            body: JSON.stringify({
+              username: document.getElementById("regUser").value.trim(),
+              full_name: document.getElementById("regFullName").value.trim(),
+              email: document.getElementById("regEmail").value.trim(),
+              password: document.getElementById("regPass").value,
+            }),
+          });
+          MediaFlowAPI.setSession(res.access_token, res.user);
+          MediaFlowAPI.toast("Account created and signed in!", "success");
+          syncAuthUI();
+          renderChrome("settings.html");
+        } catch (err) {
+          errBox.textContent = err.message;
+          errBox.classList.remove("hidden");
+          MediaFlowAPI.toast(err.message, "error");
+        } finally {
+          btn.disabled = false;
+        }
+      });
+
+      document.getElementById("logoutBtn").addEventListener("click", () => {
+        MediaFlowAPI.clearSession();
+        MediaFlowAPI.toast("Signed out.", "info");
+        syncAuthUI();
+        renderChrome("settings.html");
+      });
+
+      // ---------- Google Sign-In ----------
+      async function handleGoogleCredential(response) {
+        const errBox = document.getElementById("loginError");
+        if (errBox) errBox.classList.add("hidden");
+        try {
+          const res = await MediaFlowAPI.request("/api/auth/google", {
+            method: "POST",
+            body: JSON.stringify({ credential: response.credential }),
+          });
+          MediaFlowAPI.setSession(res.access_token, res.user);
+          MediaFlowAPI.toast(`Signed in with Google as ${res.user.email}!`, "success");
+          syncAuthUI();
+          renderChrome("settings.html");
+        } catch (err) {
+          if (errBox) {
+            errBox.textContent = err.message;
+            errBox.classList.remove("hidden");
+          }
+          MediaFlowAPI.toast(err.message, "error");
+        }
+      }
+
+      async function initGoogleSignIn() {
+        const fallbackBtn = document.getElementById("googleFallbackBtn");
+        const hintEl = document.getElementById("googleSetupHint");
+        const btnHost = document.getElementById("googleSignInBtn");
+
+        try {
+          const cfg = await MediaFlowAPI.request("/api/auth/config");
+          if (!cfg.google_enabled || !cfg.google_client_id) {
+            fallbackBtn.addEventListener("click", () => {
+              hintEl.classList.remove("hidden");
+              MediaFlowAPI.toast("Set GOOGLE_CLIENT_ID in .env and restart the server to enable Google Sign-In.", "warning");
+            });
+            return;
+          }
+
+          const renderBtn = () => {
+            if (!(window.google && window.google.accounts && window.google.accounts.id)) {
+              setTimeout(renderBtn, 200);
+              return;
+            }
+            window.google.accounts.id.initialize({
+              client_id: cfg.google_client_id,
+              callback: handleGoogleCredential,
+            });
+            fallbackBtn.classList.add("hidden");
+            window.google.accounts.id.renderButton(btnHost, {
+              theme: MediaFlowAPI.getTheme() === "dark" ? "filled_black" : "outline",
+              size: "large",
+              shape: "pill",
+              text: "continue_with",
+              width: 320,
+            });
+          };
+          renderBtn();
+        } catch {
+          fallbackBtn.addEventListener("click", () => {
+            MediaFlowAPI.toast("Unable to reach server for Google Sign-In configuration.", "error");
+          });
+        }
+      }
+
+      initGoogleSignIn();
+    })();
+  </script>
+</body>
+</html>

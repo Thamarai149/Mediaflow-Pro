@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: mediaflow-pro
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: DOWNLOAD_DIR
+        value: /app/downloads
+      - key: SECRET_KEY
+        generateValue: true
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: DEFAULT_ADMIN_USERNAME
+        value: admin
+      - key: DEFAULT_ADMIN_EMAIL
+        value: mediaflow@admin.com
+      - key: DEFAULT_ADMIN_PASSWORD
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false

@@ -1,0 +1,53 @@
+version: "3.9"
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: mediaflow-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mediaflow
+      POSTGRES_USER: mediaflow
+      POSTGRES_PASSWORD: change_me_strong_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mediaflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: mediaflow-redis
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    container_name: mediaflow-app
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      DATABASE_URL: postgresql://mediaflow:change_me_strong_password@db:5432/mediaflow
+      REDIS_URL: redis://redis:6379/0
+      SECRET_KEY: replace-with-a-64-char-random-hex-secret-in-production
+      DOWNLOAD_DIR: /app/downloads
+      USE_CELERY: "false"
+    volumes:
+      - ./downloads:/app/downloads
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  pgdata:

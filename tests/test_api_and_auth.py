@@ -1,0 +1,150 @@
+"""Integration tests for REST APIs, authentication, RBAC, history, QR, and error handling."""
+
+import uuid
+
+
+def test_health_endpoint(client):
+    res = client.get("/api/health")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["status"] == "ok"
+    assert data["database"] == "connected"
+    assert "ffmpeg_available" in data
+
+
+def test_media_info_sample(client):
+    res = client.post("/api/media/info", json={"url": "sample://demo-video"})
+    assert res.status_code == 200
+    data = res.json()
+    assert data["is_sample"] is True
+    assert data["duration_seconds"] > 0
+    assert len(data["formats"]) >= 4
+
+
+def test_media_info_rejects_ssrf(client):
+    res = client.post("/api/media/info", json={"url": "http://127.0.0.1:8000/secret"})
+    assert res.status_code == 400
+
+
+def test_download_requires_authorization_checkbox(client):
+    res = client.post(
+        "/api/download",
+        json={
+            "url": "sample://demo-audio",
+            "media_type": "audio",
+            "output_format": "mp3",
+            "quality": "192k",
+            "authorization_confirmed": False,
+        },
+    )
+    assert res.status_code == 400
+
+
+def test_auth_register_login_me_and_admin_rbac(client):
+    uname = f"user_{uuid.uuid4().hex[:8]}"
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "username": uname,
+            "email": f"{uname}@example.com",
+            "password": "StrongPassword123!",
+            "full_name": "Test User",
+        },
+    )
+    assert reg.status_code == 201
+    token = reg.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    me = client.get("/api/auth/me", headers=headers)
+    assert me.status_code == 200
+    assert me.json()["username"] == uname
+
+    # Non-admin must be denied access to admin overview
+    denied = client.get("/api/admin/overview", headers=headers)
+    assert denied.status_code == 403
+
+    # Admin login succeeds and can access overview
+    from backend.config import get_settings
+
+    s = get_settings()
+    admin_login = client.post(
+        "/api/auth/login",
+        json={
+            "username_or_email": s.DEFAULT_ADMIN_USERNAME,
+            "password": s.DEFAULT_ADMIN_PASSWORD,
+        },
+    )
+    assert admin_login.status_code == 200
+    admin_headers = {"Authorization": f"Bearer {admin_login.json()['access_token']}"}
+    overview = client.get("/api/admin/overview", headers=admin_headers)
+    assert overview.status_code == 200
+    assert overview.json()["stats"]["total_users"] >= 2
+
+
+def test_history_stats_qr_and_contact(client):
+    hist = client.get("/api/history")
+    assert hist.status_code == 200
+    assert isinstance(hist.json(), list)
+
+    stats = client.get("/api/stats")
+    assert stats.status_code == 200
+    assert "total_downloads" in stats.json()
+
+    qr = client.post("/api/qr", json={"text": "https://example.com/demo"})
+    assert qr.status_code == 200
+    assert qr.json()["data_url"].startswith("data:image/png;base64,")
+
+    contact = client.post(
+        "/api/contact",
+        json={
+            "name": "Jane Tester",
+            "email": "jane@example.com",
+            "subject": "Feature feedback",
+            "message": "Love the dark glassmorphism UI and WebSocket progress bar!",
+        },
+    )
+    assert contact.status_code == 201
+
+
+def test_not_found_job_returns_404(client):
+    res = client.get("/api/download/non-existent-job-id")
+    assert res.status_code == 404
+
+
+def test_google_auth_config_and_unconfigured_guard(client):
+    cfg = client.get("/api/auth/config")
+    assert cfg.status_code == 200
+    data = cfg.json()
+    assert "google_enabled" in data
+
+    if not data["google_enabled"]:
+        res = client.post("/api/auth/google", json={"credential": "dummy-token-value"})
+        assert res.status_code == 503
+
+
+def test_security_headers_present(client):
+    res = client.get("/api/health")
+    assert res.status_code == 200
+    assert res.headers.get("X-Content-Type-Options") == "nosniff"
+    assert res.headers.get("X-Frame-Options") == "DENY"
+    assert res.headers.get("Cross-Origin-Opener-Policy") == "same-origin-allow-popups"
+    assert "Content-Security-Policy" in res.headers
+    assert "Referrer-Policy" in res.headers
+
+
+def test_oversized_request_rejected_413(client):
+    res = client.post(
+        "/api/contact",
+        headers={"Content-Length": str(5 * 1024 * 1024)},
+        content=b"{}",
+    )
+    assert res.status_code == 413
+
+
+def test_production_security_guard_rejects_weak_secret():
+    import pytest
+    from backend.config import Settings
+
+    weak = Settings(APP_ENV="production", SECRET_KEY="dev-only-short")
+    with pytest.raises(RuntimeError):
+        weak.validate_production_security()

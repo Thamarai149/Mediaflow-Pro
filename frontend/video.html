@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Video Downloader — MediaFlow Pro</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body data-page="video.html">
+  <div id="site-navbar"></div>
+
+  <main class="page-wrapper">
+    <div class="container" style="max-width:980px;">
+      <div class="page-header">
+        <h1><i class="fa-solid fa-video" style="color:var(--accent);"></i> Video Downloader &amp; Batch Queue</h1>
+        <p>Download authorized videos as MP4 in 360p, 480p, 720p, or 1080p — single URL or batch processing.</p>
+      </div>
+
+      <div class="tabs">
+        <button type="button" class="tab-btn active" data-tab="single"><i class="fa-solid fa-film"></i> Single Video</button>
+        <button type="button" class="tab-btn" data-tab="batch"><i class="fa-solid fa-layer-group"></i> Batch Processing</button>
+      </div>
+
+      <!-- Single Video Card -->
+      <div class="card" id="singleTab">
+        <form id="videoFetchForm" class="input-group">
+          <div class="input-wrap">
+            <i class="fa-solid fa-link input-icon"></i>
+            <input type="text" id="videoUrl" class="form-control" placeholder="Paste authorized video URL or sample://demo-video" required />
+          </div>
+          <button type="submit" class="btn btn-secondary" id="videoFetchBtn">
+            <i class="fa-solid fa-magnifying-glass"></i> Fetch Info
+          </button>
+        </form>
+
+        <div class="chip-row">
+          <span class="text-sm text-muted">Demo:</span>
+          <button type="button" class="chip" data-sample="sample://demo-video"><i class="fa-solid fa-film"></i> Neon Studio Showcase</button>
+        </div>
+
+        <div id="videoPreview"></div>
+
+        <div class="mt-3">
+          <label class="form-label">Video Resolution (MP4)</label>
+          <div class="option-grid" id="qualityOptions">
+            <button type="button" class="option-btn" data-quality="144p"><strong>144p</strong><span>Data Saver</span></button>
+            <button type="button" class="option-btn" data-quality="240p"><strong>240p</strong><span>Low</span></button>
+            <button type="button" class="option-btn" data-quality="360p"><strong>360p</strong><span>Compact</span></button>
+            <button type="button" class="option-btn" data-quality="480p"><strong>480p</strong><span>Standard SD</span></button>
+            <button type="button" class="option-btn selected" data-quality="720p"><strong>720p</strong><span>HD Balanced</span></button>
+            <button type="button" class="option-btn" data-quality="1080p"><strong>1080p</strong><span>Full HD</span></button>
+            <button type="button" class="option-btn" data-quality="1440p"><strong>1440p</strong><span>2K QHD</span></button>
+            <button type="button" class="option-btn" data-quality="2160p"><strong>2160p</strong><span>4K Ultra HD</span></button>
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="videoAuthCheck" />
+          <span>I confirm that I own this video or have explicit permission to download/convert it.</span>
+        </label>
+
+        <div class="mt-3">
+          <button type="button" class="btn btn-primary" id="startVideoBtn">
+            <i class="fa-solid fa-cloud-arrow-down"></i> Start MP4 Download
+          </button>
+        </div>
+
+        <div id="videoProgressBox" class="hidden"></div>
+      </div>
+
+      <!-- Batch Tab -->
+      <div class="card hidden" id="batchTab">
+        <div class="form-field">
+          <label class="form-label">Authorized URLs (one per line, max 10)</label>
+          <textarea id="batchUrls" class="form-control" placeholder="sample://demo-video&#10;sample://demo-audio"></textarea>
+        </div>
+        <div class="grid-2">
+          <div class="form-field">
+            <label class="form-label">Output Format</label>
+            <select id="batchFormat" class="form-control">
+              <option value="video:mp4">Video — MP4</option>
+              <option value="audio:mp3">Audio — MP3</option>
+              <option value="audio:m4a">Audio — M4A</option>
+              <option value="audio:wav">Audio — WAV</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label class="form-label">Video Resolution / Audio Bitrate</label>
+            <select id="batchQuality" class="form-control">
+              <optgroup label="Video Resolution (MP4)">
+                <option value="2160p">2160p — 4K Ultra HD</option>
+                <option value="1440p">1440p — 2K QHD</option>
+                <option value="1080p">1080p — Full HD</option>
+                <option value="720p" selected>720p — HD</option>
+                <option value="480p">480p — SD</option>
+                <option value="360p">360p — Compact</option>
+                <option value="240p">240p — Low</option>
+                <option value="144p">144p — Data Saver</option>
+              </optgroup>
+              <optgroup label="Audio Resolution (Bitrate)">
+                <option value="320k">320 kbps — Studio</option>
+                <option value="256k">256 kbps — High</option>
+                <option value="192k">192 kbps — Standard</option>
+                <option value="128k">128 kbps — Compact</option>
+                <option value="96k">96 kbps — Voice</option>
+                <option value="64k">64 kbps — Data Saver</option>
+              </optgroup>
+            </select>
+          </div>
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="batchAuthCheck" />
+          <span>I confirm authorization for all URLs listed above.</span>
+        </label>
+        <div class="mt-3">
+          <button type="button" class="btn btn-primary" id="startBatchBtn">
+            <i class="fa-solid fa-layer-group"></i> Queue Batch Jobs
+          </button>
+        </div>
+        <div id="batchResults" class="mt-3"></div>
+      </div>
+    </div>
+  </main>
+
+  <div id="site-footer"></div>
+
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    (function () {
+      const prefs = MediaFlowAPI.getPrefs();
+      let selectedQuality = prefs.videoQuality || "720p";
+      let activeJobId = null;
+      let stopWatcher = null;
+
+      // Tabs
+      document.querySelectorAll(".tab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          document.getElementById("singleTab").classList.toggle("hidden", btn.dataset.tab !== "single");
+          document.getElementById("batchTab").classList.toggle("hidden", btn.dataset.tab !== "batch");
+        });
+      });
+
+      function syncQuality() {
+        document.querySelectorAll("#qualityOptions .option-btn").forEach((b) => {
+          b.classList.toggle("selected", b.dataset.quality === selectedQuality);
+        });
+      }
+      syncQuality();
+      document.querySelectorAll("#qualityOptions .option-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          selectedQuality = b.dataset.quality;
+          syncQuality();
+        });
+      });
+
+      const urlInput = document.getElementById("videoUrl");
+      const fetchForm = document.getElementById("videoFetchForm");
+      const fetchBtn = document.getElementById("videoFetchBtn");
+      const previewEl = document.getElementById("videoPreview");
+      const startBtn = document.getElementById("startVideoBtn");
+      const progressHost = document.getElementById("videoProgressBox");
+
+      document.querySelectorAll("[data-sample]").forEach((c) => {
+        c.addEventListener("click", () => {
+          urlInput.value = c.dataset.sample;
+          fetchForm.dispatchEvent(new Event("submit"));
+        });
+      });
+
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("url")) {
+        urlInput.value = params.get("url");
+        setTimeout(() => fetchForm.dispatchEvent(new Event("submit")), 100);
+      }
+
+      fetchForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const url = urlInput.value.trim();
+        if (!url) return;
+        fetchBtn.disabled = true;
+        fetchBtn.innerHTML = `<i class="fa-solid fa-spinner spin"></i> Loading...`;
+        try {
+          const info = await MediaFlowAPI.request("/api/media/info", {
+            method: "POST",
+            body: JSON.stringify({ url }),
+          });
+          previewEl.innerHTML = `
+            <div class="media-preview">
+              <img class="media-thumb" src="${MediaFlowAPI.escapeHtml(info.thumbnail_url)}" alt="Thumbnail"/>
+              <div class="media-meta">
+                <div class="meta-badges">
+                  <span class="badge badge-red">${MediaFlowAPI.escapeHtml(info.source_name)}</span>
+                  <span class="badge badge-gray"><i class="fa-regular fa-clock"></i> ${MediaFlowAPI.escapeHtml(info.duration_formatted)}</span>
+                </div>
+                <h3>${MediaFlowAPI.escapeHtml(info.title)}</h3>
+                <p class="text-muted text-sm">${MediaFlowAPI.escapeHtml(info.creator)}</p>
+                <p class="text-muted text-sm mt-1">${MediaFlowAPI.escapeHtml(info.description)}</p>
+              </div>
+            </div>`;
+        } catch (err) {
+          MediaFlowAPI.toast(err.message, "error");
+        } finally {
+          fetchBtn.disabled = false;
+          fetchBtn.innerHTML = `<i class="fa-solid fa-magnifying-glass"></i> Fetch Info`;
+        }
+      });
+
+      function renderProgress(job) {
+        progressHost.classList.remove("hidden");
+        const pct = Math.min(100, Math.max(0, Number(job.progress || 0)));
+        const isDone = job.status === "completed";
+        const isActive = ["queued", "processing", "downloading"].includes(job.status);
+
+        progressHost.innerHTML = `
+          <div class="progress-box">
+            <div class="progress-header">
+              <div>
+                <strong>${MediaFlowAPI.escapeHtml(job.status_message || job.status)}</strong>
+                <div class="text-muted text-sm">Job ID: ${MediaFlowAPI.escapeHtml(job.id || activeJobId)}</div>
+              </div>
+              <div style="font-weight:800;font-size:1.1rem;color:${isDone ? "var(--success)" : "var(--accent)"};">
+                ${pct.toFixed(0)}%
+              </div>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill ${isDone ? "completed" : ""}" style="width:${pct}%"></div>
+            </div>
+            ${job.error_message ? `<p class="text-sm mt-1" style="color:var(--danger);">${MediaFlowAPI.escapeHtml(job.error_message)}</p>` : ""}
+            <div class="flex gap-2 flex-wrap mt-2">
+              ${isDone && job.download_url ? `
+                <a class="btn btn-primary btn-sm" href="${MediaFlowAPI.BASE_URL}${job.download_url}">
+                  <i class="fa-solid fa-download"></i> Save ${MediaFlowAPI.escapeHtml(job.file_name || "Video")} (${MediaFlowAPI.formatBytes(job.file_size_bytes)})
+                </a>
+                <button type="button" class="btn btn-secondary btn-sm" id="videoQrBtn">
+                  <i class="fa-solid fa-qrcode"></i> QR Download
+                </button>` : ""}
+              ${isActive ? `
+                <button type="button" class="btn btn-danger btn-sm" id="cancelVideoBtn">
+                  <i class="fa-solid fa-stop"></i> Cancel Job
+                </button>` : ""}
+            </div>
+          </div>`;
+
+        const cancelBtn = document.getElementById("cancelVideoBtn");
+        if (cancelBtn) {
+          cancelBtn.addEventListener("click", async () => {
+            await MediaFlowAPI.request(`/api/download/${activeJobId}/cancel`, { method: "POST" });
+            MediaFlowAPI.toast("Cancellation requested.", "warning");
+          });
+        }
+        const qrBtn = document.getElementById("videoQrBtn");
+        if (qrBtn) {
+          qrBtn.addEventListener("click", () => {
+            MediaFlowAPI.showQrModal(job.download_url, "Scan to Download Video");
+          });
+        }
+      }
+
+      startBtn.addEventListener("click", async () => {
+        const url = urlInput.value.trim();
+        if (!url) return MediaFlowAPI.toast("Please enter a video URL.", "warning");
+        if (!document.getElementById("videoAuthCheck").checked) {
+          return MediaFlowAPI.toast("Please confirm authorization first.", "warning");
+        }
+        if (stopWatcher) stopWatcher();
+        startBtn.disabled = true;
+        try {
+          const job = await MediaFlowAPI.request("/api/download", {
+            method: "POST",
+            body: JSON.stringify({
+              url,
+              media_type: "video",
+              output_format: "mp4",
+              quality: selectedQuality,
+              authorization_confirmed: true,
+            }),
+          });
+          activeJobId = job.id;
+          renderProgress(job);
+          MediaFlowAPI.toast("Video processing started!", "success");
+          stopWatcher = MediaFlowAPI.watchJob(job.id, (u) => {
+            renderProgress(u);
+            if (["completed", "failed", "cancelled"].includes(u.status)) {
+              startBtn.disabled = false;
+              if (u.status === "completed") MediaFlowAPI.toast("MP4 video is ready!", "success");
+            }
+          });
+        } catch (err) {
+          MediaFlowAPI.toast(err.message, "error");
+          startBtn.disabled = false;
+        }
+      });
+
+      // Batch handler
+      document.getElementById("startBatchBtn").addEventListener("click", async () => {
+        const urls = document.getElementById("batchUrls").value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+        if (!urls.length) return MediaFlowAPI.toast("Paste at least one URL.", "warning");
+        if (!document.getElementById("batchAuthCheck").checked) {
+          return MediaFlowAPI.toast("Please confirm authorization for batch URLs.", "warning");
+        }
+        const [media_type, output_format] = document.getElementById("batchFormat").value.split(":");
+        const quality = document.getElementById("batchQuality").value;
+        try {
+          const res = await MediaFlowAPI.request("/api/download/batch", {
+            method: "POST",
+            body: JSON.stringify({ urls, media_type, output_format, quality, authorization_confirmed: true }),
+          });
+          const host = document.getElementById("batchResults");
+          host.innerHTML = `
+            <p class="text-sm mb-2"><strong>${res.created_count}</strong> job(s) queued, <strong>${res.rejected_count}</strong> rejected.</p>
+            ${res.jobs.map((j) => `
+              <div class="progress-box" style="margin-top:10px;">
+                <div class="flex justify-between items-center gap-2 flex-wrap">
+                  <span><strong>${MediaFlowAPI.escapeHtml(j.title)}</strong> (${MediaFlowAPI.escapeHtml(j.output_format.toUpperCase())})</span>
+                  ${statusBadgeHtml(j.status)}
+                </div>
+              </div>`).join("")}
+            ${res.errors.map((e) => `<p class="text-sm mt-1" style="color:var(--danger);">${MediaFlowAPI.escapeHtml(e.url)}: ${MediaFlowAPI.escapeHtml(e.error)}</p>`).join("")}
+            <a href="dashboard.html" class="btn btn-secondary btn-sm mt-2"><i class="fa-solid fa-chart-line"></i> Monitor Queue in Dashboard</a>`;
+          MediaFlowAPI.toast(`Queued ${res.created_count} batch job(s)!`, "success");
+        } catch (err) {
+          MediaFlowAPI.toast(err.message, "error");
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

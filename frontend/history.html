@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Download History — MediaFlow Pro</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body data-page="history.html">
+  <div id="site-navbar"></div>
+
+  <main class="page-wrapper">
+    <div class="container">
+      <div class="page-header flex justify-between items-center flex-wrap gap-2">
+        <div>
+          <h1><i class="fa-solid fa-clock-rotate-left" style="color:var(--accent);"></i> Download History</h1>
+          <p>Search, filter, share via QR code, or manage previously processed media.</p>
+        </div>
+        <button class="btn btn-secondary btn-sm" id="refreshHistoryBtn"><i class="fa-solid fa-rotate"></i> Refresh</button>
+      </div>
+
+      <div class="card mb-3">
+        <div class="input-group">
+          <div class="input-wrap">
+            <i class="fa-solid fa-magnifying-glass input-icon"></i>
+            <input type="text" id="historySearch" class="form-control" placeholder="Search by title, creator, or source..." />
+          </div>
+          <select id="filterType" class="form-control" style="max-width:160px;">
+            <option value="">All Types</option>
+            <option value="video">Video</option>
+            <option value="audio">Audio</option>
+          </select>
+          <select id="filterFormat" class="form-control" style="max-width:160px;">
+            <option value="">All Formats</option>
+            <option value="mp4">MP4</option>
+            <option value="mp3">MP3</option>
+            <option value="m4a">M4A</option>
+            <option value="wav">WAV</option>
+          </select>
+          <button class="btn btn-primary" id="applyFilterBtn">Filter</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Media</th>
+                <th>Format</th>
+                <th>Size</th>
+                <th>Status</th>
+                <th>Date</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="historyBody">
+              <tr><td colspan="6" class="empty-state"><i class="fa-solid fa-spinner spin"></i> Loading history...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <div id="site-footer"></div>
+
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    (function () {
+      const tbody = document.getElementById("historyBody");
+
+      async function loadHistory() {
+        const params = new URLSearchParams();
+        const q = document.getElementById("historySearch").value.trim();
+        const mt = document.getElementById("filterType").value;
+        const fmt = document.getElementById("filterFormat").value;
+        if (q) params.set("search", q);
+        if (mt) params.set("media_type", mt);
+        if (fmt) params.set("output_format", fmt);
+
+        try {
+          const rows = await MediaFlowAPI.request(`/api/history?${params.toString()}`);
+          if (!rows.length) {
+            tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state"><i class="fa-regular fa-folder-open"></i><p>No history records found.</p></div></td></tr>`;
+            return;
+          }
+          tbody.innerHTML = rows.map((r) => `
+            <tr>
+              <td>
+                <div class="flex items-center gap-2">
+                  <div style="width:52px;height:32px;border-radius:6px;overflow:hidden;flex-shrink:0;background:#000;">
+                    ${r.thumbnail_url ? `<img src="${MediaFlowAPI.escapeHtml(r.thumbnail_url)}" alt="" style="width:100%;height:100%;object-fit:cover;"/>` : ""}
+                  </div>
+                  <div>
+                    <div style="font-weight:600;max-width:300px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${MediaFlowAPI.escapeHtml(r.title)}</div>
+                    <div class="text-muted text-sm">${MediaFlowAPI.escapeHtml(r.creator)} &middot; ${MediaFlowAPI.escapeHtml(r.source_name)}</div>
+                  </div>
+                </div>
+              </td>
+              <td><span class="badge ${r.media_type === "audio" ? "badge-green" : "badge-blue"}">${MediaFlowAPI.escapeHtml(r.output_format.toUpperCase())} ${MediaFlowAPI.escapeHtml(r.quality)}</span></td>
+              <td>${MediaFlowAPI.formatBytes(r.file_size_bytes)}</td>
+              <td>${statusBadgeHtml(r.status)}</td>
+              <td class="text-muted text-sm">${MediaFlowAPI.formatDate(r.created_at)}</td>
+              <td>
+                <div class="flex gap-2">
+                  ${r.job_id ? `<a class="btn btn-ghost btn-sm" title="Download file" href="${MediaFlowAPI.BASE_URL}/api/download/${r.job_id}/file"><i class="fa-solid fa-download"></i></a>` : ""}
+                  <button class="btn btn-ghost btn-sm" title="QR Code" onclick="MediaFlowAPI.showQrModal('${MediaFlowAPI.escapeHtml(r.url)}', 'Media Link QR')"><i class="fa-solid fa-qrcode"></i></button>
+                  <button class="btn btn-danger btn-sm" title="Delete" data-del="${r.id}"><i class="fa-solid fa-trash"></i></button>
+                </div>
+              </td>
+            </tr>`).join("");
+
+          tbody.querySelectorAll("[data-del]").forEach((btn) => {
+            btn.addEventListener("click", async () => {
+              try {
+                await MediaFlowAPI.request(`/api/history/${btn.dataset.del}`, { method: "DELETE" });
+                MediaFlowAPI.toast("History item deleted.", "success");
+                loadHistory();
+              } catch (err) {
+                MediaFlowAPI.toast(err.message, "error");
+              }
+            });
+          });
+        } catch (err) {
+          tbody.innerHTML = `<tr><td colspan="6" class="text-muted">${MediaFlowAPI.escapeHtml(err.message)}</td></tr>`;
+        }
+      }
+
+      document.getElementById("applyFilterBtn").addEventListener("click", loadHistory);
+      document.getElementById("refreshHistoryBtn").addEventListener("click", loadHistory);
+      document.getElementById("historySearch").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") loadHistory();
+      });
+      loadHistory();
+    })();
+  </script>
+</body>
+</html>

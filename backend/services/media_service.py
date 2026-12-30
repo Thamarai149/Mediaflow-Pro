@@ -1,0 +1,345 @@
+"""Media metadata extraction and authorized download service using yt-dlp & FFmpeg."""
+
+import base64
+from pathlib import Path
+from typing import Callable, Optional
+
+from backend.config import get_settings
+from backend.schemas.schemas import MediaFormatOption, MediaInfoResponse
+from backend.utils.helpers import format_duration
+from backend.utils.validators import SAMPLE_MEDIA_CATALOG, ValidatedURL
+
+try:
+    import yt_dlp  # type: ignore
+
+    YTDLP_AVAILABLE = True
+except ImportError:
+    yt_dlp = None
+    YTDLP_AVAILABLE = False
+
+
+class DownloadCancelledError(Exception):
+    """Raised when a user cancels an active download job."""
+
+
+def _make_sample_thumbnail(title: str, kind: str) -> str:
+    """Return a sleek dark/red SVG data URI thumbnail for built-in demo samples."""
+    badge = "HD VIDEO SAMPLE" if kind == "video" else "LOSSLESS AUDIO SAMPLE"
+    short_title = title.replace("MediaFlow Pro Demo – ", "")[:42]
+    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#09090b"/>
+      <stop offset="55%" stop-color="#18181b"/>
+      <stop offset="100%" stop-color="#450a0a"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#e50914"/>
+      <stop offset="100%" stop-color="#ff4d4f"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="360" fill="url(#bg)"/>
+  <circle cx="520" cy="70" r="140" fill="#e50914" opacity="0.14"/>
+  <rect x="42" y="42" width="168" height="30" rx="15" fill="url(#accent)"/>
+  <text x="126" y="62" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="700" fill="#fff" text-anchor="middle" letter-spacing="1">{badge}</text>
+  <polygon points="300,145 300,205 352,175" fill="#fff" opacity="0.9"/>
+  <circle cx="320" cy="175" r="46" fill="none" stroke="#e50914" stroke-width="3" opacity="0.8"/>
+  <text x="42" y="295" font-family="Segoe UI, Arial, sans-serif" font-size="24" font-weight="700" fill="#ffffff">{short_title}</text>
+  <text x="42" y="325" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#a1a1aa">MediaFlow Pro • Authorized Demo Media</text>
+</svg>"""
+    encoded = base64.b64encode(svg.encode("utf-8")).decode("ascii")
+    return f"data:image/svg+xml;base64,{encoded}"
+
+
+def _default_format_options(duration_seconds: int) -> list[MediaFormatOption]:
+    """Provide clean UI-friendly format options with estimated file sizes."""
+    dur = max(10, int(duration_seconds or 180))
+    return [
+        MediaFormatOption(
+            format_id="video-2160p",
+            media_type="video",
+            ext="mp4",
+            quality="2160p",
+            filesize_bytes=int(dur * 850_000),
+            note="4K Ultra HD MP4 (3840×2160)",
+        ),
+        MediaFormatOption(
+            format_id="video-1440p",
+            media_type="video",
+            ext="mp4",
+            quality="1440p",
+            filesize_bytes=int(dur * 520_000),
+            note="2K QHD MP4 (2560×1440)",
+        ),
+        MediaFormatOption(
+            format_id="video-1080p",
+            media_type="video",
+            ext="mp4",
+            quality="1080p",
+            filesize_bytes=int(dur * 280_000),
+            note="Full HD MP4 (1920×1080)",
+        ),
+        MediaFormatOption(
+            format_id="video-720p",
+            media_type="video",
+            ext="mp4",
+            quality="720p",
+            filesize_bytes=int(dur * 150_000),
+            note="HD MP4 (1280×720)",
+        ),
+        MediaFormatOption(
+            format_id="video-480p",
+            media_type="video",
+            ext="mp4",
+            quality="480p",
+            filesize_bytes=int(dur * 85_000),
+            note="SD MP4 (854×480)",
+        ),
+        MediaFormatOption(
+            format_id="video-360p",
+            media_type="video",
+            ext="mp4",
+            quality="360p",
+            filesize_bytes=int(dur * 50_000),
+            note="Compact MP4 (640×360)",
+        ),
+        MediaFormatOption(
+            format_id="video-240p",
+            media_type="video",
+            ext="mp4",
+            quality="240p",
+            filesize_bytes=int(dur * 30_000),
+            note="Low MP4 (426×240)",
+        ),
+        MediaFormatOption(
+            format_id="video-144p",
+            media_type="video",
+            ext="mp4",
+            quality="144p",
+            filesize_bytes=int(dur * 18_000),
+            note="Data Saver MP4 (256×144)",
+        ),
+        MediaFormatOption(
+            format_id="audio-mp3-320k",
+            media_type="audio",
+            ext="mp3",
+            quality="320k",
+            filesize_bytes=int(dur * 40_000),
+            note="MP3 Studio Quality (320 kbps)",
+        ),
+        MediaFormatOption(
+            format_id="audio-mp3-256k",
+            media_type="audio",
+            ext="mp3",
+            quality="256k",
+            filesize_bytes=int(dur * 32_000),
+            note="MP3 High Quality (256 kbps)",
+        ),
+        MediaFormatOption(
+            format_id="audio-mp3-192k",
+            media_type="audio",
+            ext="mp3",
+            quality="192k",
+            filesize_bytes=int(dur * 24_000),
+            note="MP3 Standard Quality (192 kbps)",
+        ),
+        MediaFormatOption(
+            format_id="audio-mp3-128k",
+            media_type="audio",
+            ext="mp3",
+            quality="128k",
+            filesize_bytes=int(dur * 16_000),
+            note="MP3 Compact (128 kbps)",
+        ),
+        MediaFormatOption(
+            format_id="audio-mp3-96k",
+            media_type="audio",
+            ext="mp3",
+            quality="96k",
+            filesize_bytes=int(dur * 12_000),
+            note="MP3 Voice/Podcast (96 kbps)",
+        ),
+        MediaFormatOption(
+            format_id="audio-mp3-64k",
+            media_type="audio",
+            ext="mp3",
+            quality="64k",
+            filesize_bytes=int(dur * 8_000),
+            note="MP3 Data Saver (64 kbps)",
+        ),
+        MediaFormatOption(
+            format_id="audio-m4a-256k",
+            media_type="audio",
+            ext="m4a",
+            quality="256k",
+            filesize_bytes=int(dur * 32_000),
+            note="M4A AAC High Quality (256 kbps)",
+        ),
+        MediaFormatOption(
+            format_id="audio-wav-lossless",
+            media_type="audio",
+            ext="wav",
+            quality="320k",
+            filesize_bytes=int(dur * 176_400),
+            note="WAV PCM Uncompressed (44.1kHz Stereo)",
+        ),
+    ]
+
+
+def fetch_media_info(validated: ValidatedURL) -> MediaInfoResponse:
+    """Retrieve metadata for an authorized sample or supported remote URL."""
+    settings = get_settings()
+
+    if validated.is_sample:
+        sample = SAMPLE_MEDIA_CATALOG[validated.sample_id]
+        dur = sample["duration_seconds"]
+        return MediaInfoResponse(
+            url=validated.url,
+            source_domain=validated.domain,
+            source_name=validated.source_name,
+            title=sample["title"],
+            creator=sample["creator"],
+            duration_seconds=dur,
+            duration_formatted=format_duration(dur),
+            thumbnail_url=_make_sample_thumbnail(sample["title"], sample["kind"]),
+            description=sample["description"],
+            is_sample=True,
+            formats=_default_format_options(dur),
+        )
+
+    if not YTDLP_AVAILABLE:
+        raise RuntimeError("yt-dlp is not installed on this server.")
+
+    ydl_opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "noplaylist": True,
+        "socket_timeout": 20,
+        "extract_flat": False,
+    }
+
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        info = ydl.extract_info(validated.url, download=False)
+
+    if not info:
+        raise RuntimeError("Could not retrieve media metadata from the provided URL.")
+
+    duration = int(info.get("duration") or 0)
+    if duration > settings.MAX_DURATION_SECONDS:
+        raise ValueError(
+            f"Media duration ({format_duration(duration)}) exceeds server limit "
+            f"({format_duration(settings.MAX_DURATION_SECONDS)})."
+        )
+
+    title = (info.get("title") or "Untitled Media").strip()
+    creator = (info.get("uploader") or info.get("channel") or "Unknown Creator").strip()
+    thumbnail = info.get("thumbnail") or ""
+    description = (info.get("description") or "")[:500]
+
+    # Build format list combining real detected video heights with our supported conversion targets.
+    formats = _default_format_options(duration)
+    raw_formats = info.get("formats") or []
+    best_by_height: dict[int, int] = {}
+    for rf in raw_formats:
+        h = rf.get("height")
+        sz = rf.get("filesize") or rf.get("filesize_approx")
+        if h in {360, 480, 720, 1080} and sz:
+            best_by_height[h] = max(best_by_height.get(h, 0), int(sz))
+
+    for opt in formats:
+        if opt.media_type == "video":
+            h_val = int(opt.quality.rstrip("p"))
+            if h_val in best_by_height:
+                opt.filesize_bytes = best_by_height[h_val]
+
+    return MediaInfoResponse(
+        url=validated.url,
+        source_domain=validated.domain,
+        source_name=validated.source_name,
+        title=title,
+        creator=creator,
+        duration_seconds=duration,
+        duration_formatted=format_duration(duration),
+        thumbnail_url=thumbnail,
+        description=description,
+        is_sample=False,
+        formats=formats,
+    )
+
+
+def download_remote_media(
+    url: str,
+    output_stem: Path,
+    media_type: str,
+    output_format: str,
+    quality: str,
+    progress_callback: Callable[[float, str], None],
+    is_cancelled: Callable[[], bool],
+) -> Path:
+    """Download and convert permitted remote media using yt-dlp + FFmpeg."""
+    if not YTDLP_AVAILABLE:
+        raise RuntimeError("yt-dlp is not installed on this server.")
+
+    settings = get_settings()
+
+    def _hook(d: dict) -> None:
+        if is_cancelled():
+            raise DownloadCancelledError("Download cancelled by user.")
+        status = d.get("status")
+        if status == "downloading":
+            total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+            downloaded = d.get("downloaded_bytes") or 0
+            if total > 0:
+                pct = min(88.0, (downloaded / total) * 85.0)
+            else:
+                pct = 35.0
+            speed = d.get("speed")
+            speed_txt = f"{speed / (1024 * 1024):.1f} MB/s" if speed else "fetching..."
+            progress_callback(round(pct, 1), f"Downloading stream ({speed_txt})")
+        elif status == "finished":
+            progress_callback(90.0, "Processing & converting with FFmpeg...")
+
+    outtmpl = f"{output_stem}.%(ext)s"
+    ydl_opts: dict = {
+        "outtmpl": outtmpl,
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "socket_timeout": 30,
+        "max_filesize": settings.max_file_size_bytes,
+        "progress_hooks": [_hook],
+    }
+
+    if media_type == "audio":
+        bitrate_num = quality.rstrip("k") if quality.endswith("k") else "192"
+        ydl_opts["format"] = "bestaudio/best"
+        postprocessor: dict = {
+            "key": "FFmpegExtractAudio",
+            "preferredcodec": output_format,
+        }
+        if output_format in {"mp3", "m4a"}:
+            postprocessor["preferredquality"] = bitrate_num
+        ydl_opts["postprocessors"] = [postprocessor]
+    else:
+        height = int(quality.rstrip("p")) if quality.endswith("p") else 720
+        ydl_opts["format"] = (
+            f"bestvideo[height<={height}][ext=mp4]+bestaudio[ext=m4a]/"
+            f"bestvideo[height<={height}]+bestaudio/"
+            f"best[height<={height}]/best"
+        )
+        ydl_opts["merge_output_format"] = "mp4"
+
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        ydl.download([url])
+
+    expected = output_stem.with_suffix(f".{output_format}")
+    if expected.exists():
+        return expected
+
+    # Fallback: locate any file sharing the UUID stem.
+    matches = list(output_stem.parent.glob(f"{output_stem.name}.*"))
+    if matches:
+        return matches[0]
+
+    raise RuntimeError("Output file was not produced after processing.")

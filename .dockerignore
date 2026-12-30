@@ -1,0 +1,17 @@
+# Never bake secrets, local databases, or downloaded files into Docker images
+.env
+*.local.env
+*.db
+*.db-shm
+*.db-wal
+*.sqlite*
+.git/
+.gitignore
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+downloads/*
+!downloads/.gitkeep
+tests/

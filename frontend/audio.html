@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Audio Downloader — MediaFlow Pro</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body data-page="audio.html">
+  <div id="site-navbar"></div>
+
+  <main class="page-wrapper">
+    <div class="container" style="max-width:960px;">
+      <div class="page-header">
+        <h1><i class="fa-solid fa-music" style="color:var(--accent);"></i> Audio Downloader &amp; Converter</h1>
+        <p>Extract crisp audio from authorized media into MP3, M4A, or lossless WAV with custom bitrate control.</p>
+      </div>
+
+      <div class="card">
+        <form id="audioFetchForm" class="input-group">
+          <div class="input-wrap">
+            <i class="fa-solid fa-link input-icon"></i>
+            <input type="text" id="audioUrl" class="form-control" placeholder="Paste authorized media URL or sample://demo-audio" required />
+          </div>
+          <button type="submit" class="btn btn-secondary" id="audioFetchBtn">
+            <i class="fa-solid fa-magnifying-glass"></i> Fetch Info
+          </button>
+        </form>
+
+        <div class="chip-row">
+          <span class="text-sm text-muted">Samples:</span>
+          <button type="button" class="chip" data-sample="sample://demo-audio"><i class="fa-solid fa-music"></i> Ambient Synth</button>
+          <button type="button" class="chip" data-sample="sample://demo-podcast"><i class="fa-solid fa-podcast"></i> Tech Podcast</button>
+        </div>
+
+        <div id="audioPreview"></div>
+
+        <div class="grid-2 mt-3">
+          <div>
+            <label class="form-label">Output Format</label>
+            <div class="option-grid" id="formatOptions">
+              <button type="button" class="option-btn selected" data-format="mp3"><strong>MP3</strong><span>Universal</span></button>
+              <button type="button" class="option-btn" data-format="m4a"><strong>M4A</strong><span>AAC Efficient</span></button>
+              <button type="button" class="option-btn" data-format="wav"><strong>WAV</strong><span>Lossless PCM</span></button>
+            </div>
+          </div>
+          <div>
+            <label class="form-label">Audio Resolution (Bitrate)</label>
+            <div class="option-grid" id="bitrateOptions">
+              <button type="button" class="option-btn" data-bitrate="64k"><strong>64k</strong><span>Data Saver</span></button>
+              <button type="button" class="option-btn" data-bitrate="96k"><strong>96k</strong><span>Voice</span></button>
+              <button type="button" class="option-btn" data-bitrate="128k"><strong>128k</strong><span>Compact</span></button>
+              <button type="button" class="option-btn selected" data-bitrate="192k"><strong>192k</strong><span>Standard</span></button>
+              <button type="button" class="option-btn" data-bitrate="256k"><strong>256k</strong><span>High</span></button>
+              <button type="button" class="option-btn" data-bitrate="320k"><strong>320k</strong><span>Studio</span></button>
+            </div>
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="audioAuthCheck" />
+          <span>I confirm that I own this media or have explicit permission to download and convert it in compliance with applicable terms and copyright law.</span>
+        </label>
+
+        <div class="flex gap-2 flex-wrap mt-3">
+          <button type="button" class="btn btn-primary" id="startAudioBtn">
+            <i class="fa-solid fa-wand-magic-sparkles"></i> Convert &amp; Download Audio
+          </button>
+        </div>
+
+        <div id="audioProgressBox" class="hidden"></div>
+      </div>
+    </div>
+  </main>
+
+  <div id="site-footer"></div>
+
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    (function () {
+      const prefs = MediaFlowAPI.getPrefs();
+      let selectedFormat = prefs.audioFormat || "mp3";
+      let selectedBitrate = prefs.audioBitrate || "192k";
+      let activeJobId = null;
+      let stopWatcher = null;
+
+      const urlInput = document.getElementById("audioUrl");
+      const fetchForm = document.getElementById("audioFetchForm");
+      const fetchBtn = document.getElementById("audioFetchBtn");
+      const previewEl = document.getElementById("audioPreview");
+      const startBtn = document.getElementById("startAudioBtn");
+      const progressHost = document.getElementById("audioProgressBox");
+
+      function syncOptionButtons() {
+        document.querySelectorAll("#formatOptions .option-btn").forEach((b) => {
+          b.classList.toggle("selected", b.dataset.format === selectedFormat);
+        });
+        document.querySelectorAll("#bitrateOptions .option-btn").forEach((b) => {
+          b.classList.toggle("selected", b.dataset.bitrate === selectedBitrate);
+        });
+      }
+      syncOptionButtons();
+
+      document.querySelectorAll("#formatOptions .option-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          selectedFormat = b.dataset.format;
+          syncOptionButtons();
+        });
+      });
+      document.querySelectorAll("#bitrateOptions .option-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          selectedBitrate = b.dataset.bitrate;
+          syncOptionButtons();
+        });
+      });
+
+      document.querySelectorAll("[data-sample]").forEach((chip) => {
+        chip.addEventListener("click", () => {
+          urlInput.value = chip.dataset.sample;
+          fetchForm.dispatchEvent(new Event("submit"));
+        });
+      });
+
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("url")) {
+        urlInput.value = params.get("url");
+        setTimeout(() => fetchForm.dispatchEvent(new Event("submit")), 100);
+      }
+
+      fetchForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const url = urlInput.value.trim();
+        if (!url) return;
+        fetchBtn.disabled = true;
+        fetchBtn.innerHTML = `<i class="fa-solid fa-spinner spin"></i> Loading...`;
+        try {
+          const info = await MediaFlowAPI.request("/api/media/info", {
+            method: "POST",
+            body: JSON.stringify({ url }),
+          });
+          previewEl.innerHTML = `
+            <div class="media-preview">
+              <img class="media-thumb" src="${MediaFlowAPI.escapeHtml(info.thumbnail_url)}" alt="Thumbnail"/>
+              <div class="media-meta">
+                <div class="meta-badges">
+                  <span class="badge badge-red">${MediaFlowAPI.escapeHtml(info.source_name)}</span>
+                  <span class="badge badge-gray"><i class="fa-regular fa-clock"></i> ${MediaFlowAPI.escapeHtml(info.duration_formatted)}</span>
+                </div>
+                <h3>${MediaFlowAPI.escapeHtml(info.title)}</h3>
+                <p class="text-muted text-sm">${MediaFlowAPI.escapeHtml(info.creator)}</p>
+                <p class="text-muted text-sm mt-1">${MediaFlowAPI.escapeHtml(info.description)}</p>
+              </div>
+            </div>`;
+        } catch (err) {
+          MediaFlowAPI.toast(err.message, "error");
+        } finally {
+          fetchBtn.disabled = false;
+          fetchBtn.innerHTML = `<i class="fa-solid fa-magnifying-glass"></i> Fetch Info`;
+        }
+      });
+
+      function renderProgress(job) {
+        progressHost.classList.remove("hidden");
+        const pct = Math.min(100, Math.max(0, Number(job.progress || 0)));
+        const isDone = job.status === "completed";
+        const isActive = ["queued", "processing", "downloading"].includes(job.status);
+
+        progressHost.innerHTML = `
+          <div class="progress-box">
+            <div class="progress-header">
+              <div>
+                <strong>${MediaFlowAPI.escapeHtml(job.status_message || job.status)}</strong>
+                <div class="text-muted text-sm">Job ID: ${MediaFlowAPI.escapeHtml(job.id || activeJobId)}</div>
+              </div>
+              <div style="font-weight:800;font-size:1.1rem;color:${isDone ? "var(--success)" : "var(--accent)"};">
+                ${pct.toFixed(0)}%
+              </div>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill ${isDone ? "completed" : ""}" style="width:${pct}%"></div>
+            </div>
+            ${job.error_message ? `<p class="text-sm mt-1" style="color:var(--danger);">${MediaFlowAPI.escapeHtml(job.error_message)}</p>` : ""}
+            <div class="flex gap-2 flex-wrap mt-2">
+              ${isDone && job.download_url ? `
+                <a class="btn btn-primary btn-sm" href="${MediaFlowAPI.BASE_URL}${job.download_url}">
+                  <i class="fa-solid fa-download"></i> Save ${MediaFlowAPI.escapeHtml(job.file_name || "Audio")} (${MediaFlowAPI.formatBytes(job.file_size_bytes)})
+                </a>
+                <button type="button" class="btn btn-secondary btn-sm" id="audioQrBtn">
+                  <i class="fa-solid fa-qrcode"></i> QR Download
+                </button>` : ""}
+              ${isActive ? `
+                <button type="button" class="btn btn-danger btn-sm" id="cancelAudioBtn">
+                  <i class="fa-solid fa-stop"></i> Cancel Job
+                </button>` : ""}
+            </div>
+          </div>`;
+
+        const cancelBtn = document.getElementById("cancelAudioBtn");
+        if (cancelBtn) {
+          cancelBtn.addEventListener("click", async () => {
+            try {
+              await MediaFlowAPI.request(`/api/download/${activeJobId}/cancel`, { method: "POST" });
+              MediaFlowAPI.toast("Cancellation requested.", "warning");
+            } catch (err) {
+              MediaFlowAPI.toast(err.message, "error");
+            }
+          });
+        }
+        const qrBtn = document.getElementById("audioQrBtn");
+        if (qrBtn) {
+          qrBtn.addEventListener("click", () => {
+            MediaFlowAPI.showQrModal(job.download_url, "Scan to Download Audio");
+          });
+        }
+      }
+
+      startBtn.addEventListener("click", async () => {
+        const url = urlInput.value.trim();
+        if (!url) {
+          MediaFlowAPI.toast("Please enter a media URL first.", "warning");
+          return;
+        }
+        if (!document.getElementById("audioAuthCheck").checked) {
+          MediaFlowAPI.toast("Please confirm authorization before downloading.", "warning");
+          return;
+        }
+        if (stopWatcher) stopWatcher();
+        startBtn.disabled = true;
+        try {
+          const job = await MediaFlowAPI.request("/api/download", {
+            method: "POST",
+            body: JSON.stringify({
+              url,
+              media_type: "audio",
+              output_format: selectedFormat,
+              quality: selectedBitrate,
+              authorization_confirmed: true,
+            }),
+          });
+          activeJobId = job.id;
+          renderProgress(job);
+          MediaFlowAPI.toast("Audio conversion job started!", "success");
+          stopWatcher = MediaFlowAPI.watchJob(job.id, (update) => {
+            renderProgress(update);
+            if (update.status === "completed") {
+              MediaFlowAPI.toast("Audio file is ready for download!", "success");
+              startBtn.disabled = false;
+            } else if (["failed", "cancelled"].includes(update.status)) {
+              startBtn.disabled = false;
+            }
+          });
+        } catch (err) {
+          MediaFlowAPI.toast(err.message, "error");
+          startBtn.disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

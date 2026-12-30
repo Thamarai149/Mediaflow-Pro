@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>About — MediaFlow Pro</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body data-page="about.html">
+  <div id="site-navbar"></div>
+
+  <main class="page-wrapper">
+    <div class="container">
+      <div class="page-header">
+        <h1><i class="fa-solid fa-circle-info" style="color:var(--accent);"></i> About MediaFlow Pro</h1>
+        <p>Production-oriented full-stack media processing platform designed for authorized downloads, conversion, and portfolio excellence.</p>
+      </div>
+
+      <div class="grid-2 mb-3">
+        <div class="card">
+          <div class="card-title mb-2"><i class="fa-solid fa-bullseye"></i> Authorized Use Policy</div>
+          <p class="text-muted text-sm">
+            MediaFlow Pro is built exclusively for downloading and converting media that users own, created themselves, or have explicit permission to download (such as Creative Commons, public domain, or personal creator archives). It does not bypass DRM, login walls, or platform restrictions.
+          </p>
+        </div>
+        <div class="card">
+          <div class="card-title mb-2"><i class="fa-solid fa-shield-halved"></i> Security Engineering</div>
+          <ul class="text-muted text-sm" style="padding-left:18px;display:grid;gap:6px;">
+            <li>SSRF protection blocking private, loopback, link-local, and internal IPs</li>
+            <li>Strict approved-domain allowlist &amp; output format validation</li>
+            <li>UUID filenames &amp; resolved-path containment to block path traversal</li>
+            <li>Zero shell interpolation (FFmpeg invoked with argument arrays, <code>shell=False</code>)</li>
+            <li>JWT auth with bcrypt hashing, role-based admin guards, and rate limiting</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="card mb-3">
+        <div class="card-title mb-2"><i class="fa-solid fa-diagram-project"></i> System Architecture</div>
+        <div class="grid-4">
+          <div style="padding:16px;border-radius:12px;background:var(--bg-input);border:1px solid var(--border-subtle);text-align:center;">
+            <i class="fa-solid fa-desktop" style="font-size:1.5rem;color:var(--accent);margin-bottom:8px;"></i>
+            <h4>Responsive UI</h4>
+            <p class="text-muted text-sm">HTML5, CSS3 Glassmorphism, Vanilla JS &amp; WebSockets</p>
+          </div>
+          <div style="padding:16px;border-radius:12px;background:var(--bg-input);border:1px solid var(--border-subtle);text-align:center;">
+            <i class="fa-solid fa-server" style="font-size:1.5rem;color:var(--info);margin-bottom:8px;"></i>
+            <h4>FastAPI Core</h4>
+            <p class="text-muted text-sm">Async REST endpoints, Pydantic v2 &amp; JWT Auth</p>
+          </div>
+          <div style="padding:16px;border-radius:12px;background:var(--bg-input);border:1px solid var(--border-subtle);text-align:center;">
+            <i class="fa-solid fa-gears" style="font-size:1.5rem;color:var(--warning);margin-bottom:8px;"></i>
+            <h4>Media Pipeline</h4>
+            <p class="text-muted text-sm">FFmpeg conversion, yt-dlp, Background Workers &amp; Celery</p>
+          </div>
+          <div style="padding:16px;border-radius:12px;background:var(--bg-input);border:1px solid var(--border-subtle);text-align:center;">
+            <i class="fa-solid fa-database" style="font-size:1.5rem;color:var(--success);margin-bottom:8px;"></i>
+            <h4>Data Layer</h4>
+            <p class="text-muted text-sm">SQLAlchemy 2.0 ORM (SQLite local / PostgreSQL prod)</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title mb-2"><i class="fa-solid fa-layer-group"></i> Technology Stack</div>
+        <div class="chip-row">
+          <span class="chip active">Python 3.12+</span>
+          <span class="chip active">FastAPI</span>
+          <span class="chip active">Uvicorn</span>
+          <span class="chip active">SQLAlchemy 2.0</span>
+          <span class="chip active">Pydantic v2</span>
+          <span class="chip">FFmpeg</span>
+          <span class="chip">yt-dlp</span>
+          <span class="chip">WebSockets</span>
+          <span class="chip">JWT + bcrypt</span>
+          <span class="chip">Docker &amp; Compose</span>
+          <span class="chip">Redis + Celery</span>
+          <span class="chip">Pytest</span>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <div id="site-footer"></div>
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

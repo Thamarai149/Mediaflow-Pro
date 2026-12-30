@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dashboard — MediaFlow Pro</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body data-page="dashboard.html">
+  <div id="site-navbar"></div>
+
+  <main class="page-wrapper">
+    <div class="container">
+      <div class="page-header flex justify-between items-center flex-wrap gap-2">
+        <div>
+          <h1><i class="fa-solid fa-chart-line" style="color:var(--accent);"></i> Processing Dashboard</h1>
+          <p>Live overview of downloads, format distribution, and active background jobs.</p>
+        </div>
+        <div class="flex gap-2">
+          <a href="audio.html" class="btn btn-secondary btn-sm"><i class="fa-solid fa-music"></i> New Audio</a>
+          <a href="video.html" class="btn btn-primary btn-sm"><i class="fa-solid fa-video"></i> New Video</a>
+        </div>
+      </div>
+
+      <!-- KPIs -->
+      <section class="grid-4 mb-3">
+        <div class="card stat-card">
+          <div class="stat-icon"><i class="fa-solid fa-download"></i></div>
+          <div><div class="stat-value" id="dTotal">0</div><div class="stat-label">Total Downloads</div></div>
+        </div>
+        <div class="card stat-card">
+          <div class="stat-icon blue"><i class="fa-solid fa-spinner"></i></div>
+          <div><div class="stat-value" id="dActive">0</div><div class="stat-label">Active Queue Jobs</div></div>
+        </div>
+        <div class="card stat-card">
+          <div class="stat-icon green"><i class="fa-solid fa-circle-check"></i></div>
+          <div><div class="stat-value" id="dCompleted">0</div><div class="stat-label">Completed Jobs</div></div>
+        </div>
+        <div class="card stat-card">
+          <div class="stat-icon amber"><i class="fa-solid fa-database"></i></div>
+          <div><div class="stat-value" id="dStorage">0 B</div><div class="stat-label">Storage Processed</div></div>
+        </div>
+      </section>
+
+      <!-- Charts -->
+      <section class="grid-2 mb-3">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title"><i class="fa-solid fa-chart-column"></i> Last 7 Days Activity</div>
+          </div>
+          <div class="bar-chart" id="dailyChart"></div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title"><i class="fa-solid fa-chart-pie"></i> Output Format Breakdown</div>
+          </div>
+          <div id="formatBreakdown"></div>
+        </div>
+      </section>
+
+      <!-- Recent Jobs Queue -->
+      <section class="card">
+        <div class="card-header">
+          <div class="card-title"><i class="fa-solid fa-list-ul"></i> Recent Job Queue</div>
+          <button class="btn btn-ghost btn-sm" id="refreshJobsBtn"><i class="fa-solid fa-rotate"></i> Refresh</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Title</th>
+                <th>Format</th>
+                <th>Progress</th>
+                <th>Status</th>
+                <th>Size</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="jobsBody">
+              <tr><td colspan="6" class="empty-state">Loading jobs...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="site-footer"></div>
+
+  <script src="js/api.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    (function () {
+      async function loadStats() {
+        try {
+          const s = await MediaFlowAPI.request("/api/stats");
+          document.getElementById("dTotal").textContent = s.total_downloads;
+          document.getElementById("dActive").textContent = s.active_jobs;
+          document.getElementById("dCompleted").textContent = s.completed_jobs;
+          document.getElementById("dStorage").textContent = MediaFlowAPI.formatBytes(s.total_storage_bytes);
+
+          const maxCount = Math.max(1, ...s.recent_daily.map((d) => d.count));
+          document.getElementById("dailyChart").innerHTML = s.recent_daily.map((d) => {
+            const h = Math.max(6, Math.round((d.count / maxCount) * 140));
+            return `
+              <div class="bar-col">
+                <div class="bar-value">${d.count}</div>
+                <div class="bar-fill" style="height:${h}px;" title="${d.date}: ${d.count} download(s)"></div>
+                <div class="bar-label">${d.label}</div>
+              </div>`;
+          }).join("");
+
+          const fmtHost = document.getElementById("formatBreakdown");
+          if (!s.format_breakdown.length) {
+            fmtHost.innerHTML = `<div class="empty-state">No downloads yet.</div>`;
+          } else {
+            const totalFmt = Math.max(1, s.format_breakdown.reduce((acc, x) => acc + x.count, 0));
+            fmtHost.innerHTML = s.format_breakdown.map((item) => {
+              const pct = Math.round((item.count / totalFmt) * 100);
+              return `
+                <div style="margin-bottom:14px;">
+                  <div class="flex justify-between text-sm" style="margin-bottom:6px;">
+                    <strong>${MediaFlowAPI.escapeHtml(item.format)}</strong>
+                    <span class="text-muted">${item.count} file(s) (${pct}%)</span>
+                  </div>
+                  <div class="progress-track">
+                    <div class="progress-fill" style="width:${pct}%"></div>
+                  </div>
+                </div>`;
+            }).join("");
+          }
+        } catch (err) {
+          MediaFlowAPI.toast(err.message, "error");
+        }
+      }
+
+      async function loadJobs() {
+        try {
+          const jobs = await MediaFlowAPI.request("/api/jobs?limit=15");
+          const tbody = document.getElementById("jobsBody");
+          if (!jobs.length) {
+            tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state"><i class="fa-solid fa-layer-group"></i><p>No active or recent jobs yet. Start one on Audio or Video page!</p></div></td></tr>`;
+            return;
+          }
+          tbody.innerHTML = jobs.map((j) => `
+            <tr>
+              <td style="max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;">${MediaFlowAPI.escapeHtml(j.title)}</td>
+              <td><span class="badge ${j.media_type === "audio" ? "badge-green" : "badge-blue"}">${MediaFlowAPI.escapeHtml(j.output_format.toUpperCase())} ${MediaFlowAPI.escapeHtml(j.quality)}</span></td>
+              <td style="min-width:130px;">
+                <div class="progress-track" style="height:8px;">
+                  <div class="progress-fill ${j.status === "completed" ? "completed" : ""}" style="width:${j.progress}%"></div>
+                </div>
+                <span class="text-sm text-muted">${Number(j.progress).toFixed(0)}%</span>
+              </td>
+              <td>${statusBadgeHtml(j.status)}</td>
+              <td>${MediaFlowAPI.formatBytes(j.file_size_bytes)}</td>
+              <td>
+                ${j.download_url ? `<a class="btn btn-primary btn-sm" href="${MediaFlowAPI.BASE_URL}${j.download_url}"><i class="fa-solid fa-download"></i></a>` : "—"}
+              </td>
+            </tr>`).join("");
+        } catch (err) {
+          document.getElementById("jobsBody").innerHTML = `<tr><td colspan="6">${MediaFlowAPI.escapeHtml(err.message)}</td></tr>`;
+        }
+      }
+
+      document.getElementById("refreshJobsBtn").addEventListener("click", () => {
+        loadStats();
+        loadJobs();
+      });
+
+      loadStats();
+      loadJobs();
+      setInterval(() => {
+        loadStats();
+        loadJobs();
+      }, 6000);
+    })();
+  </script>
+</body>
+</html>

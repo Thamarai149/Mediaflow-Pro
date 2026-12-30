@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+.pytest_cache/
+.mypy_cache/
+
+# Environment & Secrets
+.env
+*.local.env
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Downloads & Temp Files
+downloads/*
+!downloads/.gitkeep
+*.part
+*.ytdl
+*.tmp
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
