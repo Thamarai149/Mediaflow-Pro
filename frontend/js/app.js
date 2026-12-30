@@ -16,7 +16,11 @@ function renderChrome(activePage) {
   const navHost = document.getElementById("site-navbar");
   if (navHost) {
     const user = MediaFlowAPI.getUser();
-    const linksHtml = NAV_ITEMS.map((item) => {
+    const isAdmin = Boolean(user && user.role === "admin" && MediaFlowAPI.getToken());
+    const visibleNavItems = NAV_ITEMS.filter(
+      (item) => item.href !== "admin.html" || isAdmin
+    );
+    const linksHtml = visibleNavItems.map((item) => {
       const cls = item.href === activePage ? "active" : "";
       return `<li><a href="${item.href}" class="${cls}"><i class="fa-solid ${item.icon}"></i><span>${item.label}</span></a></li>`;
     }).join("");

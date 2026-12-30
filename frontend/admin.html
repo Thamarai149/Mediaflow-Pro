@@ -20,22 +20,35 @@
         <button class="btn btn-danger btn-sm hidden" id="cleanupBtn"><i class="fa-solid fa-broom"></i> Run File Cleanup</button>
       </div>
 
-      <!-- Admin Login Gate -->
-      <div class="card" id="adminGate" style="max-width:460px;margin:20px auto;">
+      <!-- Admin Login Gate (shown only when not signed in) -->
+      <div class="card hidden" id="adminGate" style="max-width:460px;margin:20px auto;">
         <div class="card-title mb-2"><i class="fa-solid fa-lock"></i> Administrator Sign-In Required</div>
         <p class="text-muted text-sm mb-2">Sign in with an administrator account to access analytics, user management, and cleanup tools.</p>
         <form id="adminLoginForm">
           <div id="adminLoginError" class="text-sm mb-2 hidden" style="color:var(--danger);background:var(--danger-soft);padding:10px 12px;border-radius:8px;"></div>
           <div class="form-field">
-            <label class="form-label">Admin Username</label>
-            <input type="text" id="adminUser" class="form-control" value="admin" required />
+            <label class="form-label">Admin Username or Email</label>
+            <input type="text" id="adminUser" class="form-control" placeholder="Enter admin username or email" autocomplete="username" required />
           </div>
           <div class="form-field">
             <label class="form-label">Password</label>
-            <input type="password" id="adminPass" class="form-control" placeholder="Enter admin password" required />
+            <input type="password" id="adminPass" class="form-control" placeholder="Enter admin password" autocomplete="current-password" required />
           </div>
           <button type="submit" class="btn btn-primary" id="adminLoginBtn" style="width:100%;"><i class="fa-solid fa-right-to-bracket"></i> Sign In as Admin</button>
         </form>
+      </div>
+
+      <!-- Restricted Notice (shown to signed-in non-admin users) -->
+      <div class="card hidden" id="adminDenied" style="max-width:480px;margin:20px auto;text-align:center;">
+        <div class="stat-icon" style="margin:0 auto 14px;"><i class="fa-solid fa-ban"></i></div>
+        <h3 style="margin-bottom:8px;">Access Restricted</h3>
+        <p class="text-muted text-sm mb-2" id="adminDeniedText">
+          Administrator privileges are required to view this control center.
+        </p>
+        <div class="flex gap-2 flex-wrap" style="justify-content:center;margin-top:16px;">
+          <a href="dashboard.html" class="btn btn-primary btn-sm"><i class="fa-solid fa-chart-line"></i> Back to Dashboard</a>
+          <button type="button" class="btn btn-ghost btn-sm" id="adminSwitchSignOutBtn"><i class="fa-solid fa-right-from-bracket"></i> Sign Out</button>
+        </div>
       </div>
 
       <!-- Admin Content -->
@@ -97,10 +110,25 @@
   <script>
     (function () {
       const gate = document.getElementById("adminGate");
+      const denied = document.getElementById("adminDenied");
+      const deniedText = document.getElementById("adminDeniedText");
       const panel = document.getElementById("adminPanel");
       const cleanupBtn = document.getElementById("cleanupBtn");
 
       async function loadAdminDashboard() {
+        const user = MediaFlowAPI.getUser();
+        const token = MediaFlowAPI.getToken();
+
+        // Hide admin login box from signed-in standard users.
+        if (user && token && user.role !== "admin") {
+          gate.classList.add("hidden");
+          panel.classList.add("hidden");
+          cleanupBtn.classList.add("hidden");
+          deniedText.textContent = `Signed in as "${user.username}" (${user.role}). Administrator privileges are required to view this page.`;
+          denied.classList.remove("hidden");
+          return;
+        }
+
         try {
           const [overview, users, jobs] = await Promise.all([
             MediaFlowAPI.request("/api/admin/overview"),
@@ -108,6 +136,7 @@
             MediaFlowAPI.request("/api/admin/jobs"),
           ]);
           gate.classList.add("hidden");
+          denied.classList.add("hidden");
           panel.classList.remove("hidden");
           cleanupBtn.classList.remove("hidden");
 
@@ -151,11 +180,24 @@
               </tr>`).join("")
             : `<tr><td colspan="5" class="empty-state">No jobs yet.</td></tr>`;
         } catch {
-          gate.classList.remove("hidden");
+          const currentUser = MediaFlowAPI.getUser();
+          if (currentUser && MediaFlowAPI.getToken() && currentUser.role !== "admin") {
+            gate.classList.add("hidden");
+            denied.classList.remove("hidden");
+          } else {
+            denied.classList.add("hidden");
+            gate.classList.remove("hidden");
+          }
           panel.classList.add("hidden");
           cleanupBtn.classList.add("hidden");
         }
       }
+
+      document.getElementById("adminSwitchSignOutBtn").addEventListener("click", () => {
+        MediaFlowAPI.clearSession();
+        renderChrome("admin.html");
+        loadAdminDashboard();
+      });
 
       document.getElementById("adminLoginForm").addEventListener("submit", async (e) => {
         e.preventDefault();
