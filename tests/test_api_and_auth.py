@@ -1,6 +1,7 @@
 """Integration tests for REST APIs, authentication, RBAC, history, QR, and error handling."""
 
 import uuid
+import time
 
 
 def test_health_endpoint(client):
@@ -38,6 +39,44 @@ def test_download_requires_authorization_checkbox(client):
         },
     )
     assert res.status_code == 400
+
+
+def test_sample_audio_and_video_files_are_saved_and_downloadable(client):
+    """Completed sample jobs must persist a file and serve it as an attachment."""
+    for media_type, output_format, quality in (
+        ("audio", "mp3", "192k"),
+        ("video", "mp4", "360p"),
+    ):
+        started = client.post(
+            "/api/download",
+            json={
+                "url": f"sample://demo-{ 'audio' if media_type == 'audio' else 'video' }",
+                "media_type": media_type,
+                "output_format": output_format,
+                "quality": quality,
+                "authorization_confirmed": True,
+            },
+        )
+        assert started.status_code == 202, started.text
+        job_id = started.json()["id"]
+
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            job = client.get(f"/api/download/{job_id}")
+            assert job.status_code == 200, job.text
+            if job.json()["status"] in {"completed", "failed", "cancelled"}:
+                break
+            time.sleep(0.1)
+
+        data = job.json()
+        assert data["status"] == "completed", data.get("error_message")
+        assert data["file_size_bytes"] > 0
+        assert data["download_url"] == f"/api/download/{job_id}/file"
+
+        saved = client.get(data["download_url"])
+        assert saved.status_code == 200, saved.text
+        assert len(saved.content) == data["file_size_bytes"]
+        assert "attachment" in saved.headers.get("content-disposition", "")
 
 
 def test_auth_register_login_me_and_admin_rbac(client):
