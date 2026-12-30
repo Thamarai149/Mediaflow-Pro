@@ -186,6 +186,43 @@ def _default_format_options(duration_seconds: int) -> list[MediaFormatOption]:
     ]
 
 
+def _base_ydl_opts(is_youtube: bool = False, player_clients: Optional[list[str]] = None) -> dict:
+    """Build resilient yt-dlp options with YouTube player-client fallbacks."""
+    opts: dict = {
+        "quiet": True,
+        "no_warnings": True,
+        "noplaylist": True,
+        "socket_timeout": 25,
+        "retries": 2,
+        "http_headers": {
+            "Accept-Language": "en-US,en;q=0.9",
+        },
+    }
+    if is_youtube and player_clients:
+        opts["extractor_args"] = {
+            "youtube": {
+                "player_client": player_clients,
+            }
+        }
+    return opts
+
+
+def _is_youtube_url(url: str) -> bool:
+    low = url.lower()
+    return "youtube.com" in low or "youtu.be" in low
+
+
+def _format_extraction_error(exc: Exception) -> str:
+    msg = str(exc)
+    if "Failed to extract any player response" in msg or "Sign in to confirm" in msg:
+        return (
+            "YouTube blocked or could not return a player response from this server IP. "
+            "Try again later, test locally on your PC, or use another authorized source "
+            "(Vimeo, SoundCloud, Internet Archive, Wikimedia Commons, or sample://demo-video)."
+        )
+    return msg
+
+
 def fetch_media_info(validated: ValidatedURL) -> MediaInfoResponse:
     """Retrieve metadata for an authorized sample or supported remote URL."""
     settings = get_settings()
@@ -210,19 +247,31 @@ def fetch_media_info(validated: ValidatedURL) -> MediaInfoResponse:
     if not YTDLP_AVAILABLE:
         raise RuntimeError("yt-dlp is not installed on this server.")
 
-    ydl_opts = {
-        "quiet": True,
-        "no_warnings": True,
-        "skip_download": True,
-        "noplaylist": True,
-        "socket_timeout": 20,
-        "extract_flat": False,
-    }
+    is_yt = _is_youtube_url(validated.url)
+    client_attempts: list[Optional[list[str]]] = (
+        [["android", "web"], ["ios", "tv"], ["mweb", "android"], None]
+        if is_yt
+        else [None]
+    )
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(validated.url, download=False)
+    info = None
+    last_exc: Optional[Exception] = None
+    for clients in client_attempts:
+        ydl_opts = _base_ydl_opts(is_youtube=is_yt, player_clients=clients)
+        ydl_opts["skip_download"] = True
+        ydl_opts["extract_flat"] = False
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                info = ydl.extract_info(validated.url, download=False)
+            if info:
+                break
+        except Exception as exc:
+            last_exc = exc
+            continue
 
     if not info:
+        if last_exc is not None:
+            raise RuntimeError(_format_extraction_error(last_exc)) from last_exc
         raise RuntimeError("Could not retrieve media metadata from the provided URL.")
 
     duration = int(info.get("duration") or 0)
@@ -244,7 +293,7 @@ def fetch_media_info(validated: ValidatedURL) -> MediaInfoResponse:
     for rf in raw_formats:
         h = rf.get("height")
         sz = rf.get("filesize") or rf.get("filesize_approx")
-        if h in {360, 480, 720, 1080} and sz:
+        if h in {144, 240, 360, 480, 720, 1080, 1440, 2160} and sz:
             best_by_height[h] = max(best_by_height.get(h, 0), int(sz))
 
     for opt in formats:
@@ -301,37 +350,62 @@ def download_remote_media(
             progress_callback(90.0, "Processing & converting with FFmpeg...")
 
     outtmpl = f"{output_stem}.%(ext)s"
-    ydl_opts: dict = {
-        "outtmpl": outtmpl,
-        "noplaylist": True,
-        "quiet": True,
-        "no_warnings": True,
-        "socket_timeout": 30,
-        "max_filesize": settings.max_file_size_bytes,
-        "progress_hooks": [_hook],
-    }
+    is_yt = _is_youtube_url(url)
+    client_attempts: list[Optional[list[str]]] = (
+        [["android", "web"], ["ios", "tv"], ["mweb", "android"], None]
+        if is_yt
+        else [None]
+    )
 
-    if media_type == "audio":
-        bitrate_num = quality.rstrip("k") if quality.endswith("k") else "192"
-        ydl_opts["format"] = "bestaudio/best"
-        postprocessor: dict = {
-            "key": "FFmpegExtractAudio",
-            "preferredcodec": output_format,
-        }
-        if output_format in {"mp3", "m4a"}:
-            postprocessor["preferredquality"] = bitrate_num
-        ydl_opts["postprocessors"] = [postprocessor]
-    else:
-        height = int(quality.rstrip("p")) if quality.endswith("p") else 720
-        ydl_opts["format"] = (
-            f"bestvideo[height<={height}][ext=mp4]+bestaudio[ext=m4a]/"
-            f"bestvideo[height<={height}]+bestaudio/"
-            f"best[height<={height}]/best"
+    last_exc: Optional[Exception] = None
+    succeeded = False
+    for clients in client_attempts:
+        if is_cancelled():
+            raise DownloadCancelledError("Download cancelled by user.")
+        ydl_opts = _base_ydl_opts(is_youtube=is_yt, player_clients=clients)
+        ydl_opts.update(
+            {
+                "outtmpl": outtmpl,
+                "socket_timeout": 30,
+                "max_filesize": settings.max_file_size_bytes,
+                "progress_hooks": [_hook],
+            }
         )
-        ydl_opts["merge_output_format"] = "mp4"
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        ydl.download([url])
+        if media_type == "audio":
+            bitrate_num = quality.rstrip("k") if quality.endswith("k") else "192"
+            ydl_opts["format"] = "bestaudio/best"
+            postprocessor: dict = {
+                "key": "FFmpegExtractAudio",
+                "preferredcodec": output_format,
+            }
+            if output_format in {"mp3", "m4a"}:
+                postprocessor["preferredquality"] = bitrate_num
+            ydl_opts["postprocessors"] = [postprocessor]
+        else:
+            height = int(quality.rstrip("p")) if quality.endswith("p") else 720
+            ydl_opts["format"] = (
+                f"bestvideo[height<={height}][ext=mp4]+bestaudio[ext=m4a]/"
+                f"bestvideo[height<={height}]+bestaudio/"
+                f"best[height<={height}]/best"
+            )
+            ydl_opts["merge_output_format"] = "mp4"
+
+        try:
+            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                ydl.download([url])
+            succeeded = True
+            break
+        except DownloadCancelledError:
+            raise
+        except Exception as exc:
+            last_exc = exc
+            continue
+
+    if not succeeded:
+        if last_exc is not None:
+            raise RuntimeError(_format_extraction_error(last_exc)) from last_exc
+        raise RuntimeError("Output file was not produced after processing.")
 
     expected = output_stem.with_suffix(f".{output_format}")
     if expected.exists():

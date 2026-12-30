@@ -20,7 +20,9 @@ RUN groupadd --gid 10001 appgroup && \
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install --upgrade pip && pip install -r requirements.txt
+RUN pip install --upgrade pip && \
+    pip install -r requirements.txt && \
+    pip install --upgrade yt-dlp
 
 COPY --chown=appuser:appgroup . .
 
