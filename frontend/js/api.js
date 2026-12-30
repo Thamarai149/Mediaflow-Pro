@@ -71,7 +71,12 @@ const MediaFlowAPI = (() => {
         headers,
       });
     } catch {
-      throw new Error("Cannot connect to backend server. Make sure Uvicorn is running on http://127.0.0.1:8000");
+      const target = BASE_URL || window.location.origin;
+      throw new Error(
+        BASE_URL
+          ? `Cannot connect to local backend (${target}). Make sure Uvicorn is running.`
+          : `Cannot connect to backend server (${target}). If the app is waking up on Render, wait a few seconds and try again.`
+      );
     }
 
     let data = null;
