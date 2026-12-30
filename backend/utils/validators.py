@@ -25,6 +25,7 @@ ALLOWED_VIDEO_QUALITIES = {
     "1440p",
     "2160p",
 }
+VIDEO_QUALITY_ALIASES = {"2k": "1440p", "4k": "2160p"}
 
 BLOCKED_HOSTNAMES = {
     "localhost",
@@ -207,6 +208,7 @@ def validate_format_and_quality(media_type: str, output_format: str, quality: st
     elif mtype == "video":
         if fmt not in VIDEO_FORMATS:
             raise ValidationError(f"Invalid video format '{fmt}'. Allowed: mp4.")
+        qual = VIDEO_QUALITY_ALIASES.get(qual, qual)
         if qual not in ALLOWED_VIDEO_QUALITIES:
             qual = "720p"
     else:

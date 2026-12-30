@@ -49,6 +49,8 @@ def test_format_and_quality_validation():
     assert validate_format_and_quality("audio", "mp3", "320k") == ("audio", "mp3", "320k")
     assert validate_format_and_quality("audio", "wav", "invalid") == ("audio", "wav", "192k")
     assert validate_format_and_quality("video", "mp4", "1080p") == ("video", "mp4", "1080p")
+    assert validate_format_and_quality("video", "mp4", "2k") == ("video", "mp4", "1440p")
+    assert validate_format_and_quality("video", "mp4", "4k") == ("video", "mp4", "2160p")
     with pytest.raises(ValidationError):
         validate_format_and_quality("audio", "exe", "192k")
     with pytest.raises(ValidationError):

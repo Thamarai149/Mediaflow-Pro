@@ -59,7 +59,7 @@ def _default_format_options(duration_seconds: int) -> list[MediaFormatOption]:
             format_id="video-2160p",
             media_type="video",
             ext="mp4",
-            quality="2160p",
+            quality="4k",
             filesize_bytes=int(dur * 850_000),
             note="4K Ultra HD MP4 (3840×2160)",
         ),
@@ -67,7 +67,7 @@ def _default_format_options(duration_seconds: int) -> list[MediaFormatOption]:
             format_id="video-1440p",
             media_type="video",
             ext="mp4",
-            quality="1440p",
+            quality="2k",
             filesize_bytes=int(dur * 520_000),
             note="2K QHD MP4 (2560×1440)",
         ),
@@ -381,9 +381,12 @@ def fetch_media_info(validated: ValidatedURL) -> MediaInfoResponse:
         if h in {144, 240, 360, 480, 720, 1080, 1440, 2160} and sz:
             best_by_height[h] = max(best_by_height.get(h, 0), int(sz))
 
+    quality_heights = {"4k": 2160, "2k": 1440}
     for opt in formats:
         if opt.media_type == "video":
-            h_val = int(opt.quality.rstrip("p"))
+            h_val = quality_heights.get(opt.quality)
+            if h_val is None:
+                h_val = int(opt.quality.removesuffix("p"))
             if h_val in best_by_height:
                 opt.filesize_bytes = best_by_height[h_val]
 
