@@ -8,9 +8,9 @@ const MediaFlowAPI = (() => {
   const THEME_KEY = "mediaflow_theme";
   const PREFS_KEY = "mediaflow_prefs";
 
-  // Same-origin API when served by FastAPI; fallback to localhost:8000 for file:// or Live Server.
+  // Same-origin API when served over HTTP/HTTPS (Render, localhost:8000); fallback for file:// or Live Server (:5500).
   const BASE_URL =
-    window.location.protocol.startsWith("http") && window.location.port === "8000"
+    window.location.protocol.startsWith("http") && window.location.port !== "5500"
       ? ""
       : "http://127.0.0.1:8000";
 
