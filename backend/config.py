@@ -38,9 +38,9 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_ID: str = ""
 
     # Default Admin Seed
-    DEFAULT_ADMIN_USERNAME: str = "mediaflow"
-    DEFAULT_ADMIN_EMAIL: str = "[EMAIL_ADDRESS]"
-    DEFAULT_ADMIN_PASSWORD: str = "Admin@2006"
+    DEFAULT_ADMIN_USERNAME: str = "admin"
+    DEFAULT_ADMIN_EMAIL: str = "admin@mediaflow.local"
+    DEFAULT_ADMIN_PASSWORD: str = "Admin@12345"
 
     # Storage & Processing Limits
     DOWNLOAD_DIR: str = r"C:\Users\THAMARAISELVAN\Downloads\MediaFlow Pro"

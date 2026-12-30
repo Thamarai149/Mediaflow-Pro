@@ -15,6 +15,7 @@ if str(ROOT_DIR) not in sys.path:
 os.environ.setdefault("APP_ENV", "testing")
 os.environ.setdefault("RATE_LIMIT_REQUESTS", "1000")
 os.environ.setdefault("DOWNLOAD_DIR", str(Path(tempfile.gettempdir()) / "mediaflow_test_downloads"))
+os.environ["DATABASE_URL"] = f"sqlite:///{(Path(tempfile.gettempdir()) / 'mediaflow_pytest.db').as_posix()}"
 
 from backend.database import Base, SessionLocal, engine  # noqa: E402
 from backend.main import app  # noqa: E402
