@@ -246,6 +246,25 @@ def _format_extraction_error(exc: Exception) -> str:
     return msg
 
 
+def _extract_info_with_timeout(url: str, ydl_opts: dict, timeout_seconds: float = 10.0) -> Optional[dict]:
+    """Run yt-dlp metadata extraction with a hard wall-clock timeout."""
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+
+    def _run():
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            return ydl.extract_info(url, download=False)
+
+    pool = ThreadPoolExecutor(max_workers=1)
+    future = pool.submit(_run)
+    try:
+        return future.result(timeout=timeout_seconds)
+    except FuturesTimeoutError as exc:
+        future.cancel()
+        raise TimeoutError(f"yt-dlp metadata lookup exceeded {timeout_seconds:.0f}s") from exc
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
 def fetch_media_info(validated: ValidatedURL) -> MediaInfoResponse:
     """Retrieve metadata for an authorized sample or supported remote URL."""
     settings = get_settings()
@@ -271,33 +290,26 @@ def fetch_media_info(validated: ValidatedURL) -> MediaInfoResponse:
         raise RuntimeError("yt-dlp is not installed on this server.")
 
     is_yt = _is_youtube_url(validated.url)
-    # Keep metadata lookup snappy: max 2 fast attempts with short timeout.
-    client_attempts: list[Optional[list[str]]] = (
-        [["android", "ios"], None] if is_yt else [None]
+    # Hard 10s wall-clock cap per attempt so /api/media/info always responds quickly.
+    ydl_opts = _base_ydl_opts(
+        is_youtube=is_yt,
+        player_clients=["android", "ios"] if is_yt else None,
+        timeout=7,
+        retries=0,
     )
+    ydl_opts["skip_download"] = True
+    ydl_opts["extract_flat"] = False
+    ydl_opts["cachedir"] = False
 
     info = None
     last_exc: Optional[Exception] = None
-    for clients in client_attempts:
-        ydl_opts = _base_ydl_opts(
-            is_youtube=is_yt,
-            player_clients=clients,
-            timeout=8,
-            retries=0,
-        )
-        ydl_opts["skip_download"] = True
-        ydl_opts["extract_flat"] = False
-        try:
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(validated.url, download=False)
-            if info:
-                break
-        except Exception as exc:
-            last_exc = exc
-            continue
+    try:
+        info = _extract_info_with_timeout(validated.url, ydl_opts, timeout_seconds=10.0)
+    except Exception as exc:
+        last_exc = exc
 
     if not info and is_yt:
-        # Instant fallback to YouTube's public oEmbed API so preview never hangs/fails unnecessarily.
+        # Instant fallback to YouTube's public oEmbed API so preview never hangs.
         oembed = _fetch_youtube_oembed(validated.url)
         if oembed and oembed.get("title"):
             return MediaInfoResponse(
@@ -309,7 +321,7 @@ def fetch_media_info(validated: ValidatedURL) -> MediaInfoResponse:
                 duration_seconds=0,
                 duration_formatted="Live/Auto",
                 thumbnail_url=str(oembed.get("thumbnail_url", "")),
-                description="Loaded via fast YouTube preview (server IP restricted full stream extraction).",
+                description="Loaded via fast YouTube preview (full stream details unavailable or restricted).",
                 is_sample=False,
                 formats=_default_format_options(180),
             )

@@ -66,7 +66,7 @@ const MediaFlowAPI = (() => {
 
     let res;
     const controller = new AbortController();
-    const timeoutMs = options.timeoutMs || (path === "/api/media/info" ? 28000 : 30000);
+    const timeoutMs = options.timeoutMs || (path === "/api/media/info" ? 35000 : 30000);
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       res = await fetch(`${BASE_URL}${path}`, {
