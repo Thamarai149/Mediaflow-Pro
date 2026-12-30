@@ -65,18 +65,27 @@ const MediaFlowAPI = (() => {
     }
 
     let res;
+    const controller = new AbortController();
+    const timeoutMs = options.timeoutMs || (path === "/api/media/info" ? 28000 : 30000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       res = await fetch(`${BASE_URL}${path}`, {
         ...options,
         headers,
+        signal: controller.signal,
       });
-    } catch {
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        throw new Error("Request timed out. The media source took too long to respond — please try again.");
+      }
       const target = BASE_URL || window.location.origin;
       throw new Error(
         BASE_URL
           ? `Cannot connect to local backend (${target}). Make sure Uvicorn is running.`
           : `Cannot connect to backend server (${target}). If the app is waking up on Render, wait a few seconds and try again.`
       );
+    } finally {
+      clearTimeout(timer);
     }
 
     let data = null;

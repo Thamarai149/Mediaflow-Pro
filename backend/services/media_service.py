@@ -186,14 +186,20 @@ def _default_format_options(duration_seconds: int) -> list[MediaFormatOption]:
     ]
 
 
-def _base_ydl_opts(is_youtube: bool = False, player_clients: Optional[list[str]] = None) -> dict:
+def _base_ydl_opts(
+    is_youtube: bool = False,
+    player_clients: Optional[list[str]] = None,
+    timeout: int = 12,
+    retries: int = 1,
+) -> dict:
     """Build resilient yt-dlp options with YouTube player-client fallbacks."""
     opts: dict = {
         "quiet": True,
         "no_warnings": True,
         "noplaylist": True,
-        "socket_timeout": 25,
-        "retries": 2,
+        "socket_timeout": timeout,
+        "retries": retries,
+        "extractor_retries": retries,
         "http_headers": {
             "Accept-Language": "en-US,en;q=0.9",
         },
@@ -210,6 +216,23 @@ def _base_ydl_opts(is_youtube: bool = False, player_clients: Optional[list[str]]
 def _is_youtube_url(url: str) -> bool:
     low = url.lower()
     return "youtube.com" in low or "youtu.be" in low
+
+
+def _fetch_youtube_oembed(url: str) -> Optional[dict]:
+    """Fast official YouTube oEmbed fallback for title, creator, and thumbnail."""
+    import json
+    from urllib.parse import quote
+    from urllib.request import Request, urlopen
+
+    oembed_url = f"https://www.youtube.com/oembed?url={quote(url, safe='')}&format=json"
+    req = Request(oembed_url, headers={"User-Agent": "MediaFlowPro/1.0"})
+    try:
+        with urlopen(req, timeout=6) as resp:
+            if resp.status == 200:
+                return json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return None
+    return None
 
 
 def _format_extraction_error(exc: Exception) -> str:
@@ -248,16 +271,20 @@ def fetch_media_info(validated: ValidatedURL) -> MediaInfoResponse:
         raise RuntimeError("yt-dlp is not installed on this server.")
 
     is_yt = _is_youtube_url(validated.url)
+    # Keep metadata lookup snappy: max 2 fast attempts with short timeout.
     client_attempts: list[Optional[list[str]]] = (
-        [["android", "web"], ["ios", "tv"], ["mweb", "android"], None]
-        if is_yt
-        else [None]
+        [["android", "ios"], None] if is_yt else [None]
     )
 
     info = None
     last_exc: Optional[Exception] = None
     for clients in client_attempts:
-        ydl_opts = _base_ydl_opts(is_youtube=is_yt, player_clients=clients)
+        ydl_opts = _base_ydl_opts(
+            is_youtube=is_yt,
+            player_clients=clients,
+            timeout=8,
+            retries=0,
+        )
         ydl_opts["skip_download"] = True
         ydl_opts["extract_flat"] = False
         try:
@@ -268,6 +295,24 @@ def fetch_media_info(validated: ValidatedURL) -> MediaInfoResponse:
         except Exception as exc:
             last_exc = exc
             continue
+
+    if not info and is_yt:
+        # Instant fallback to YouTube's public oEmbed API so preview never hangs/fails unnecessarily.
+        oembed = _fetch_youtube_oembed(validated.url)
+        if oembed and oembed.get("title"):
+            return MediaInfoResponse(
+                url=validated.url,
+                source_domain=validated.domain,
+                source_name=validated.source_name,
+                title=str(oembed.get("title", "YouTube Media")).strip(),
+                creator=str(oembed.get("author_name", "YouTube Creator")).strip(),
+                duration_seconds=0,
+                duration_formatted="Live/Auto",
+                thumbnail_url=str(oembed.get("thumbnail_url", "")),
+                description="Loaded via fast YouTube preview (server IP restricted full stream extraction).",
+                is_sample=False,
+                formats=_default_format_options(180),
+            )
 
     if not info:
         if last_exc is not None:
