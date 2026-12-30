@@ -307,9 +307,10 @@ def fetch_media_info(validated: ValidatedURL) -> MediaInfoResponse:
         raise RuntimeError("yt-dlp is not installed on this server.")
 
     is_yt = _is_youtube_url(validated.url)
-    # Try yt-dlp's native defaults (android_vr + web_safari) first; fast fallback to android_vr.
+    # Use yt-dlp's native default clients (tv/visionos/web_safari + EJS JS solver).
+    # Avoid forcing android/ios/android_vr because they trigger GVS PO-token 403s in 2026+ releases.
     attempts: list[tuple[Optional[list[str]], float]] = (
-        [(None, 12.0), (["android_vr"], 8.0)] if is_yt else [(None, 14.0)]
+        [(None, 22.0)] if is_yt else [(None, 16.0)]
     )
 
     info = None
@@ -318,8 +319,8 @@ def fetch_media_info(validated: ValidatedURL) -> MediaInfoResponse:
         ydl_opts = _base_ydl_opts(
             is_youtube=is_yt,
             player_clients=clients,
-            timeout=8,
-            retries=0,
+            timeout=12,
+            retries=1,
         )
         ydl_opts["skip_download"] = True
         ydl_opts["extract_flat"] = False
@@ -416,6 +417,8 @@ def download_remote_media(
 
     settings = get_settings()
 
+    stream_state = {"finished_count": 0}
+
     def _hook(d: dict) -> None:
         if is_cancelled():
             raise DownloadCancelledError("Download cancelled by user.")
@@ -423,21 +426,35 @@ def download_remote_media(
         if status == "downloading":
             total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
             downloaded = d.get("downloaded_bytes") or 0
-            if total > 0:
-                pct = min(88.0, (downloaded / total) * 85.0)
+            ratio = min(1.0, max(0.0, downloaded / total)) if total > 0 else 0.45
+
+            if media_type == "video":
+                # Keep progress strictly monotonic across video stream + audio stream.
+                if stream_state["finished_count"] == 0:
+                    pct = 20.0 + ratio * 38.0  # 20% -> 58%
+                    stage = "Downloading video stream"
+                else:
+                    pct = 58.0 + ratio * 30.0  # 58% -> 88%
+                    stage = "Downloading audio stream"
             else:
-                pct = 35.0
+                pct = 20.0 + ratio * 68.0  # 20% -> 88%
+                stage = "Downloading audio stream"
+
             speed = d.get("speed")
             speed_txt = f"{speed / (1024 * 1024):.1f} MB/s" if speed else "fetching..."
-            progress_callback(round(pct, 1), f"Downloading stream ({speed_txt})")
+            progress_callback(round(pct, 1), f"{stage} ({speed_txt})")
         elif status == "finished":
-            progress_callback(90.0, "Processing & converting with FFmpeg...")
+            stream_state["finished_count"] += 1
+            if media_type == "video" and stream_state["finished_count"] == 1:
+                progress_callback(58.0, "Video stream ready, fetching audio...")
+            else:
+                progress_callback(90.0, "Processing & merging with FFmpeg...")
 
     outtmpl = f"{output_stem}.%(ext)s"
     is_yt = _is_youtube_url(url)
-    # Try yt-dlp's native default clients first, then fast android_vr fallback.
+    # Use yt-dlp's native default clients first, with tv fallback only if needed.
     client_attempts: list[Optional[list[str]]] = (
-        [None, ["android_vr"]]
+        [None, ["tv"]]
         if is_yt
         else [None]
     )
