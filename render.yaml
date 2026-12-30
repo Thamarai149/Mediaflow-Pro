@@ -11,6 +11,8 @@ services:
         value: "false"
       - key: DOWNLOAD_DIR
         value: /app/downloads
+      - key: DATABASE_URL
+        value: sqlite:////app/data/mediaflow.db
       - key: SECRET_KEY
         generateValue: true
       - key: GOOGLE_CLIENT_ID

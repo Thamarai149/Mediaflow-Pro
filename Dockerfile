@@ -4,7 +4,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PORT=8080 \
-    DOWNLOAD_DIR=/app/downloads
+    DOWNLOAD_DIR=/app/downloads \
+    DATABASE_URL=sqlite:////app/data/mediaflow.db
 
 # Install FFmpeg and runtime dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -23,9 +24,9 @@ RUN pip install --upgrade pip && pip install -r requirements.txt
 
 COPY --chown=appuser:appgroup . .
 
-RUN mkdir -p /app/downloads/Audio /app/downloads/Video && \
-    chown -R appuser:appgroup /app/downloads && \
-    chmod -R 755 /app/downloads
+RUN mkdir -p /app/downloads/Audio /app/downloads/Video /app/data && \
+    chown -R appuser:appgroup /app/downloads /app/data && \
+    chmod -R 755 /app/downloads /app/data
 
 USER appuser
 
