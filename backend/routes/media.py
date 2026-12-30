@@ -40,15 +40,6 @@ from backend.utils.validators import (
 router = APIRouter(prefix="/api", tags=["Media & Downloads"])
 
 
-def _hosted_youtube_download_error() -> str:
-    return (
-        "YouTube downloads are unavailable from this hosted deployment because YouTube "
-        "blocks automated requests from its server IP. Run the backend locally on your PC "
-        "to use your own network connection, or choose an authorized source supported by "
-        "this deployment."
-    )
-
-
 def _serialize_job(job: DownloadJob) -> JobResponse:
     return JobResponse(
         id=job.id,
@@ -172,12 +163,6 @@ def start_download(
     except ValidationError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
-    if get_settings().APP_ENV.lower() == "production" and validated.source_name == "YouTube":
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=_hosted_youtube_download_error(),
-        )
-
     client_ip = request.client.host if request.client else "unknown"
     job = create_and_submit_job(
         db=db,
@@ -230,9 +215,6 @@ def start_batch_download(
             continue
         try:
             validated = validate_media_url(url, resolve_dns=True)
-            if get_settings().APP_ENV.lower() == "production" and validated.source_name == "YouTube":
-                errors.append({"url": url, "error": _hosted_youtube_download_error()})
-                continue
             job = create_and_submit_job(
                 db=db,
                 validated=validated,
