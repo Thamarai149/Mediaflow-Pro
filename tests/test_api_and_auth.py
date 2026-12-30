@@ -2,6 +2,7 @@
 
 import uuid
 import time
+from types import SimpleNamespace
 
 
 def test_health_endpoint(client):
@@ -39,6 +40,39 @@ def test_download_requires_authorization_checkbox(client):
         },
     )
     assert res.status_code == 400
+
+
+def test_hosted_youtube_download_fails_fast(client, monkeypatch):
+    import backend.routes.media as media_routes
+    from backend.utils.validators import ValidatedURL
+
+    monkeypatch.setattr(
+        media_routes,
+        "validate_media_url",
+        lambda url, resolve_dns=True: ValidatedURL(
+            url=url,
+            domain="youtube.com",
+            source_name="YouTube",
+        ),
+    )
+    monkeypatch.setattr(
+        media_routes,
+        "get_settings",
+        lambda: SimpleNamespace(APP_ENV="production"),
+    )
+
+    response = client.post(
+        "/api/download",
+        json={
+            "url": "https://www.youtube.com/watch?v=authorized-demo",
+            "media_type": "video",
+            "output_format": "mp4",
+            "quality": "720p",
+            "authorization_confirmed": True,
+        },
+    )
+    assert response.status_code == 503
+    assert "unavailable from this hosted deployment" in response.json()["detail"]
 
 
 def test_sample_audio_and_video_files_are_saved_and_downloadable(client):
