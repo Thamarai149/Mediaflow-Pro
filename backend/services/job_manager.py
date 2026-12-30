@@ -173,11 +173,12 @@ def _run_download_job(job_id: str, validated: ValidatedURL) -> None:
             _update_job(db, job, status="cancelled", message="Cancelled before start.")
             return
 
-        _update_job(db, job, status="processing", progress=8.0, message="Fetching media details...")
+        _update_job(db, job, status="processing", progress=10.0, message="Preparing download pipeline...")
 
         # Fetch fresh metadata if still placeholder.
         if job.title == "Pending Media Metadata..." and not validated.is_sample:
             try:
+                _update_job(db, job, status="processing", progress=12.0, message="Fetching media details...")
                 info = fetch_media_info(validated)
                 job.title = info.title
                 job.creator = info.creator
@@ -194,6 +195,8 @@ def _run_download_job(job_id: str, validated: ValidatedURL) -> None:
                     error=str(meta_err),
                 )
                 return
+
+        _update_job(db, job, status="processing", progress=15.0, message="Starting media download...")
 
         safe_stem = f"{job_id}"
         target_dir = settings.media_download_dir(job.media_type)

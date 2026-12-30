@@ -240,18 +240,23 @@ def _fetch_youtube_oembed(url: str) -> Optional[dict]:
     return None
 
 
-def _format_extraction_error(exc: Exception) -> str:
+def _is_bot_or_ip_block(exc: Exception) -> bool:
     msg = str(exc)
-    if (
-        "Failed to extract any player response" in msg
-        or "Sign in to confirm" in msg
+    return (
+        "Sign in to confirm" in msg
         or "confirm you’re not a bot" in msg
         or "confirm you're not a bot" in msg
-    ):
+        or "Failed to extract any player response" in msg
+    )
+
+
+def _format_extraction_error(exc: Exception) -> str:
+    msg = str(exc)
+    if _is_bot_or_ip_block(exc):
         return (
-            "YouTube did not return a playable stream from this server IP. "
-            "On cloud servers YouTube often restricts automated requests; run locally on your PC "
-            "or use another authorized source (Vimeo, SoundCloud, Internet Archive, Wikimedia Commons, or sample://demo-video)."
+            "YouTube blocked this cloud server IP with an automated-request check. "
+            "Run MediaFlow Pro locally on your PC (http://127.0.0.1:8000) for YouTube downloads, "
+            "or test with Vimeo, SoundCloud, Internet Archive, Wikimedia Commons, or sample://demo-video."
         )
     return msg
 
@@ -302,9 +307,9 @@ def fetch_media_info(validated: ValidatedURL) -> MediaInfoResponse:
         raise RuntimeError("yt-dlp is not installed on this server.")
 
     is_yt = _is_youtube_url(validated.url)
-    # Try yt-dlp's native defaults (android_vr + web_safari) first; fallback to JS-less android_vr.
+    # Try yt-dlp's native defaults (android_vr + web_safari) first; fast fallback to android_vr.
     attempts: list[tuple[Optional[list[str]], float]] = (
-        [(None, 18.0), (["android_vr"], 10.0)] if is_yt else [(None, 18.0)]
+        [(None, 12.0), (["android_vr"], 8.0)] if is_yt else [(None, 14.0)]
     )
 
     info = None
@@ -313,8 +318,8 @@ def fetch_media_info(validated: ValidatedURL) -> MediaInfoResponse:
         ydl_opts = _base_ydl_opts(
             is_youtube=is_yt,
             player_clients=clients,
-            timeout=10,
-            retries=1 if clients is None else 0,
+            timeout=8,
+            retries=0,
         )
         ydl_opts["skip_download"] = True
         ydl_opts["extract_flat"] = False
@@ -326,6 +331,8 @@ def fetch_media_info(validated: ValidatedURL) -> MediaInfoResponse:
                 break
         except Exception as exc:
             last_exc = exc
+            if _is_bot_or_ip_block(exc):
+                break
             continue
 
     if not info and is_yt:
@@ -428,16 +435,16 @@ def download_remote_media(
 
     outtmpl = f"{output_stem}.%(ext)s"
     is_yt = _is_youtube_url(url)
-    # Try yt-dlp's native default clients first, then JS-less android_vr / tv fallback.
+    # Try yt-dlp's native default clients first, then fast android_vr fallback.
     client_attempts: list[Optional[list[str]]] = (
-        [None, ["android_vr"], ["tv", "web"]]
+        [None, ["android_vr"]]
         if is_yt
         else [None]
     )
 
     last_exc: Optional[Exception] = None
     succeeded = False
-    for clients in client_attempts:
+    for idx, clients in enumerate(client_attempts):
         if is_cancelled():
             raise DownloadCancelledError("Download cancelled by user.")
         # Clean partial files from any previous failed client attempt.
@@ -445,7 +452,17 @@ def download_remote_media(
             if leftover.suffix.lower() in {".part", ".ytdl", ".tmp"}:
                 leftover.unlink(missing_ok=True)
 
-        ydl_opts = _base_ydl_opts(is_youtube=is_yt, player_clients=clients, timeout=30, retries=2)
+        progress_callback(
+            18.0 if idx == 0 else 22.0,
+            "Resolving media stream..." if idx == 0 else "Trying alternate stream client...",
+        )
+
+        ydl_opts = _base_ydl_opts(
+            is_youtube=is_yt,
+            player_clients=clients,
+            timeout=15 if idx == 0 else 10,
+            retries=1 if idx == 0 else 0,
+        )
         ydl_opts.update(
             {
                 "outtmpl": outtmpl,
@@ -482,6 +499,9 @@ def download_remote_media(
             raise
         except Exception as exc:
             last_exc = exc
+            # Fail fast if the remote platform is blocking this server IP.
+            if _is_bot_or_ip_block(exc):
+                break
             continue
 
     if not succeeded:
